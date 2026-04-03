@@ -1,0 +1,101 @@
+import React from 'react'
+import ReactDOM from 'react-dom/client'
+import { QueryClient, QueryClientProvider, useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
+import { BrowserRouter, Routes, Route, NavLink } from 'react-router-dom'
+import AgentWorkspace from './pages/AgentWorkspace'
+import RunDetail from './pages/RunDetail'
+import PromptRegistry from './pages/PromptRegistry'
+import { listProviders, selectProvider } from './api/client'
+import './index.css'
+
+const queryClient = new QueryClient({
+  defaultOptions: { queries: { refetchOnWindowFocus: false } },
+})
+
+function ProviderSelector() {
+  const qc = useQueryClient()
+  const { data: providers = [] } = useQuery({
+    queryKey: ['providers'],
+    queryFn: listProviders,
+  })
+
+  const mutation = useMutation({
+    mutationFn: selectProvider,
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['providers'] }),
+  })
+
+  const active = providers.find(p => p.active)
+
+  const LABEL: Record<string, string> = {
+    'api-proxy-google': 'Gemini',
+    'api-proxy-claude': 'Claude',
+    'api-proxy-gpt': 'GPT',
+  }
+
+  const COLOR: Record<string, string> = {
+    'api-proxy-google': 'bg-blue-700',
+    'api-proxy-claude': 'bg-orange-700',
+    'api-proxy-gpt': 'bg-green-700',
+  }
+
+  return (
+    <div className="flex items-center gap-1 ml-auto">
+      <span className="text-gray-500 text-xs mr-1">Model:</span>
+      {providers.map(p => (
+        <button
+          key={p.name}
+          onClick={() => mutation.mutate(p.name)}
+          disabled={p.active || mutation.isPending}
+          className={`px-3 py-1 rounded text-xs font-medium transition-colors ${
+            p.active
+              ? `${COLOR[p.name] ?? 'bg-gray-600'} text-white`
+              : 'bg-gray-800 text-gray-400 hover:text-white hover:bg-gray-700'
+          }`}
+          title={p.model}
+        >
+          {LABEL[p.name] ?? p.display_name}
+        </button>
+      ))}
+      {active && (
+        <span className="text-gray-600 text-xs ml-1 font-mono hidden sm:inline">
+          {active.model}
+        </span>
+      )}
+    </div>
+  )
+}
+
+function Nav() {
+  const linkClass = ({ isActive }: { isActive: boolean }) =>
+    `px-4 py-2 rounded text-sm font-medium transition-colors ${
+      isActive ? 'bg-blue-600 text-white' : 'text-gray-300 hover:text-white hover:bg-gray-700'
+    }`
+
+  return (
+    <nav className="bg-gray-900 border-b border-gray-700 px-6 py-3 flex items-center gap-4">
+      <span className="text-white font-semibold text-base whitespace-nowrap">
+        Investment Research Copilot
+      </span>
+      <NavLink to="/" className={linkClass} end>Workspace</NavLink>
+      <NavLink to="/prompts" className={linkClass}>Prompts</NavLink>
+      <ProviderSelector />
+    </nav>
+  )
+}
+
+ReactDOM.createRoot(document.getElementById('root')!).render(
+  <React.StrictMode>
+    <QueryClientProvider client={queryClient}>
+      <BrowserRouter>
+        <div className="min-h-screen bg-gray-950 text-gray-100">
+          <Nav />
+          <Routes>
+            <Route path="/" element={<AgentWorkspace />} />
+            <Route path="/runs/:runId" element={<RunDetail />} />
+            <Route path="/prompts" element={<PromptRegistry />} />
+          </Routes>
+        </div>
+      </BrowserRouter>
+    </QueryClientProvider>
+  </React.StrictMode>,
+)

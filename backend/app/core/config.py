@@ -1,0 +1,16 @@
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(env_file=".env", extra="ignore")
+
+    database_url: str = "postgresql+asyncpg://copilot:copilot@localhost:5432/copilot"
+    anthropic_api_key: str = ""
+    anthropic_base_url: str = ""
+    github_token: str = ""
+    memex_mcp_url: str = "http://localhost:8001"
+    llm_providers_file: str = "/home/dtdysh/trading-system/tmp/claude-chat-python/providers.local.json"
+    llm_default_provider: str = "api-proxy-google"
+
+
+settings = Settings()

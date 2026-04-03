@@ -1,0 +1,32 @@
+[tool.poetry]
+name = "investment-research-copilot-backend"
+version = "0.1.0"
+description = "Investment Research Copilot — FastAPI backend"
+authors = ["Hao Zhang <Hao.Z@outlook.de>"]
+
+[tool.poetry.dependencies]
+python = "^3.12"
+fastapi = "^0.115"
+sqlmodel = "^0.0.21"
+asyncpg = "^0.30"
+anthropic = "^0.40"
+httpx = "^0.28.1"
+litellm = "^1.83.1"
+uvicorn = {extras = ["standard"], version = "^0.32"}
+python-dotenv = "^1.0"
+pydantic-settings = "^2.6"
+alembic = "^1.14"
+psycopg2-binary = "^2.9"
+
+[tool.poetry.group.dev.dependencies]
+pytest = "^8"
+pytest-asyncio = "^0.24"
+httpx = "^0.28.1"
+aiosqlite = "^0.22.1"
+
+[build-system]
+requires = ["poetry-core"]
+build-backend = "poetry.core.masonry.api"
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"

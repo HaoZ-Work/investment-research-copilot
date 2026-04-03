@@ -1,320 +1,342 @@
-# Investment Research Copilot Roadmap
+# 投资研究 Copilot 路线图
 
-## Summary
+## 项目概述
 
-Build a full-stack **Investment Research / Analytics Copilot** that combines:
+这个项目的目标是构建一个全栈 **Investment Research / Analytics Copilot**，把三类能力合在一起：
 
-- the business narrative and workflows of an investment research assistant
-- the platform automation capabilities of an AI Ops copilot
-- the data-pipeline and analytics capabilities of a data agent
+- 投资研究助手的业务叙事和分析流程
+- AI Ops Copilot 的平台自动化能力
+- Data Agent 的数据查询、分析和可视化能力
 
-The system should use **FastAPI + React + PostgreSQL** as the product layer, reuse **Memex** as the MCP / knowledge / ops tool layer, manage prompts through a **versioned Prompt Registry**, and run first on **local Docker + a lightweight K8s/Argo CD demo environment**.
+产品层采用 **FastAPI + React + PostgreSQL**，工具/知识层预留 **Memex / MCP** 集成，Prompt 通过 **Prompt Registry** 做版本管理，部署上先支持本机直接启动和 Docker Compose，本地演示优先。
 
-The core demo flow is:
+核心演示链路是：
 
-**Docs/SOP retrieval -> planning -> controlled tool execution -> PR/CI/CD -> deployment/status checks -> data query/pipeline update -> visualization + final summary**
+**用户任务输入 -> 文档/SOP 检索 -> LLM 规划与工具调用 -> 风险操作人审 -> 数据查询/平台检查 -> 图表与最终总结**
 
-High-risk actions must require **human approval**, especially code writes, PR creation, deployment triggers, and business-data mutations.
+高风险动作必须进入 **人工审批**，尤其是写代码、创建 PR、触发部署、修改业务数据。
 
-## Product Scope
+## 当前 MVP 状态
 
-### Business Direction
+当前项目已经完成 V1 的一部分核心闭环：
 
-The project should be framed as an **Investment Research Copilot for market data, strategy analytics, and research pipeline operations**.
+- 前端 Agent Workspace、Run Detail、Prompt Registry 基础页面已实现
+- 后端 Task / Run / Approval / Prompt / Data / Provider API 已实现
+- Agent Run 可以调用 `query_db`、`fetch_market_data`、`retrieve_docs` 等工具，并记录 ToolCall
+- Prompt Version 可以激活，Run 会记录实际使用的版本
+- PostgreSQL 存储核心业务对象和 demo price 数据
+- 写操作工具已接入 ApprovalRequest 机制
+- Gemini tool-calling、Run Detail task/run 回退、Tool Timeline 展示、User Prompt 展示等问题已修复
 
-This keeps the product aligned with asset-management-oriented AI Engineer roles while still leveraging engineering platform and data infrastructure skills.
+## 产品定位
 
-### What the Copilot Should Do
+项目产品方向定义为：
 
-- Understand a research or analytics task described in natural language
-- Retrieve task-specific context from docs, SOPs, schema references, and runbooks
-- Produce an execution plan before calling tools
-- Query databases and inspect data assets
-- Propose or generate pipeline / SQL / code changes
-- Create PRs only after user approval
-- Check GitHub Actions / CI status
-- Inspect deployment and runtime state through Argo CD, Kubernetes, and Grafana-related tools
-- Produce user-facing analytics outputs, summaries, and charts
-- Record prompt versions, retrieved context, tool traces, approvals, and final outputs
+**面向市场数据、策略分析、研究流程和平台状态检查的 Investment Research Copilot**
 
-## Architecture Plan
+这个方向既贴近资管/投资研究场景，也能展示 AI Agent、MCP、数据工程、平台工程和 LLMOps 能力。
 
-### 1. Frontend: Agent Workspace
+## Copilot 应该做什么
 
-The frontend should be a portfolio-friendly **Agent Workspace** instead of a plain chat page.
+- 理解用户用自然语言描述的研究或分析任务
+- 从文档、SOP、schema、runbook 中检索任务相关上下文
+- 在调用工具前先形成执行计划
+- 查询数据库、检查数据资产状态
+- 提出或生成 SQL / pipeline / 代码修改方案
+- 只有在用户审批后才执行写代码、建 PR、触发部署等操作
+- 检查 GitHub Actions、CI 状态、K8s / Argo CD 状态
+- 输出面向用户的分析结论、图表和建议
+- 记录 Prompt Version、Tool Trace、Approval 决策和最终结果
 
-### Core Pages
+## 架构规划
+
+## 1. 前端：Agent Workspace
+
+前端不是普通聊天页，而是一个偏产品化的 **Agent Workspace**。
+
+### 核心页面
 
 - **Agent Workspace**
-  - task input
-  - generated execution plan
-  - tool-call timeline
-  - approval cards
-  - final result and charts
+  - 任务输入
+  - 任务状态列表
+  - 待审批操作卡片
+  - 示例行情图表
+  - 最新 Run 快捷入口
 
 - **Run Detail**
-  - full prompt/tool trace
-  - retrieved context
-  - execution status transitions
-  - approval decisions
-  - linked PR / deployment / chart outputs
+  - Run 状态和时间信息
+  - User Prompt
+  - System Prompt / Prompt Version
+  - Tool Call Timeline
+  - Approval 信息
+  - Final Summary
 
 - **Prompt Registry**
-  - prompt templates
-  - versions
-  - task type mapping
-  - active/inactive status
-  - run history per version
+  - Prompt Template 列表
+  - Prompt Version 列表
+  - 激活/切换当前版本
 
 - **Data / Pipeline Catalog**
-  - tracked datasets/tables
-  - pipeline metadata
-  - schema and freshness info
-  - generated SQL and chart references
+  - 数据集/表元数据
+  - Pipeline 元数据
+  - Schema 和 freshness 信息
+  - 生成 SQL 和图表引用
 
 - **Ops Status**
-  - CI/CD state
-  - Argo CD app status
-  - K8s workload health
-  - key logs/metrics summaries
+  - CI/CD 状态
+  - Argo CD 应用状态
+  - K8s 工作负载健康状态
+  - 关键日志/指标摘要
 
-### 2. Backend: FastAPI Orchestration Layer
+## 2. 后端：FastAPI 编排层
 
-The backend should own:
+后端负责：
 
-- user requests / task creation
-- agent run orchestration
-- tool routing into MCP/Memex
-- prompt rendering and prompt-version selection
-- approval state handling
-- run persistence and audit logs
-- data/pipeline metadata APIs
-- result aggregation for frontend rendering
+- 用户任务创建和查询
+- Agent Run 生命周期管理
+- 工具路由和执行
+- Prompt Version 选择与渲染
+- Approval 状态处理
+- Run / ToolCall / Approval 审计数据持久化
+- 数据查询和前端展示 API
 
-### Core Domain Objects
+### 核心领域对象
 
-- `Task`
-- `AgentRun`
-- `ToolCall`
-- `ApprovalRequest`
-- `PromptTemplate`
-- `PromptVersion`
-- `DatasetMetadata`
-- `PipelineMetadata`
+- `Task`: 用户提交的一条需求
+- `AgentRun`: 某个 Task 的一次执行实例
+- `ToolCall`: 一次工具调用记录
+- `ApprovalRequest`: 一次高风险动作的人审请求
+- `PromptTemplate`: 一类系统提示词模板
+- `PromptVersion`: 某个模板的具体版本
+- `DatasetMetadata`: 数据集元数据
+- `PipelineMetadata`: Pipeline 元数据
 
-### Default Approval Policy
+### 默认审批策略
 
-- Read-only docs/context lookup: auto-allowed
-- Read-only platform/data inspection: auto-allowed
-- Code generation proposal: auto-allowed
-- Writing code to a branch: approval required
-- Creating PRs: approval required
-- Triggering deployment/sync actions: approval required
-- Writing business data or modifying production-like tables: approval required
+- 只读文档/上下文检索：自动允许
+- 只读平台/数据检查：自动允许
+- 代码生成建议：自动允许
+- 写代码到分支：需要审批
+- 创建 PR：需要审批
+- 触发部署/同步：需要审批
+- 修改业务表/生产类数据：需要审批
 
-### 3. Database: PostgreSQL
+## 3. 数据库：PostgreSQL
 
-PostgreSQL should store both product state and metadata:
+PostgreSQL 负责存储产品状态和分析元数据：
 
-- tasks and agent runs
-- tool-call traces and statuses
-- approval requests and decisions
-- prompt templates and prompt versions
-- linked retrieved context references
-- dataset and pipeline metadata
-- generated analysis artifacts metadata
+- Task 和 AgentRun
+- ToolCall Trace 和执行状态
+- ApprovalRequest 和审批决策
+- PromptTemplate 和 PromptVersion
+- 检索上下文引用
+- Dataset / Pipeline 元数据
+- 生成分析结果的元信息
 
-For MVP, PostgreSQL is sufficient as the primary database. Vector search / embedding-based retrieval can be added later if needed.
+MVP 阶段 PostgreSQL 足够作为主数据库；向量检索和 embedding 可以后续再加。
 
-### 4. MCP / Memex Tool Layer
+## 4. 工具层：MCP / Memex / 自定义 Tool
 
-Memex should be reused as the lower-level MCP and knowledge layer instead of rebuilding everything from scratch.
+优先复用 Memex/MCP 思路，而不是一开始重写所有底层工具。
 
-### Initial Tool Categories
+### Agent 和 Tool/MCP 的分层原则
 
-- **Docs / Context tools**
-  - retrieve SOPs
-  - retrieve project/domain docs
-  - inspect workspace context
+- **Agent 层负责“何时调用、按什么顺序调用、如何解释结果”**
+  - 例如先 `query_db` 查本地表，如果没有数据，再调用 `fetch_market_data` 补外部行情
+  - 如果动作涉及写代码、建 PR、触发部署，则先创建审批请求
 
-- **GitHub / CI tools**
-  - inspect repo state
-  - inspect PRs
-  - inspect GitHub Actions status/logs
-  - create PRs after approval
+- **Tool / MCP 层负责“如何访问外部系统、如何解析和返回结构化结果”**
+  - 例如由 `fetch_market_data` 负责请求 Yahoo Finance 并把日线行情转成标准字段
+  - 由 `query_db` 负责执行只读 SQL 并返回 rows / count
 
-- **Platform Ops tools**
-  - inspect Argo CD app status
-  - inspect K8s resources, logs, and events
-  - inspect service/host/container state where relevant
+当前仓库里 `fetch_market_data` 先实现成后端本地 tool adapter；从架构归属上，它仍然属于 Tool/MCP 侧能力，后续可以平滑外置成独立 MCP server。
 
-- **Data tools**
-  - inspect table schema
-  - run read-only SQL queries
-  - write controlled pipeline metadata or staging outputs after approval
+### 初始工具类别
 
-- **Monitoring tools**
-  - retrieve metrics or dashboard-relevant summaries from Grafana-compatible sources
+- **Docs / Context**
+  - 检索 SOP
+  - 检索项目/领域文档
+  - 检查 workspace context
 
-### 5. Prompt Registry and Agent Workflow
+- **GitHub / CI**
+  - 查看 repo 状态
+  - 查看 PR
+  - 查看 GitHub Actions 状态/日志
+  - 审批后创建 PR
 
-Prompt management should be a first-class feature, not hardcoded strings only.
+- **Platform Ops**
+  - 查看 Argo CD app 状态
+  - 查看 K8s 资源、日志、事件
+  - 查看服务/主机/容器状态
 
-### Prompt Registry Requirements
+- **Data**
+  - 查看表结构
+  - 执行只读 SQL
+  - 当本地表缺失某个 ticker 时，联网拉取外部行情数据用于分析
+  - 审批后写入受控 pipeline 元数据或 staging 输出
 
-- Store prompt templates and versions
-- Associate prompt versions with task types / workflow stages
-- Mark one version as active per task type
-- Link each agent run to the prompt version used
-- Persist rendered prompt inputs, retrieved context references, and output summaries
+- **Monitoring**
+  - 获取 Grafana 相关指标或摘要
 
-### Agent Workflow Shape
+## 5. Prompt Registry 和 Agent Workflow
 
-For V1, a structured single-agent workflow is enough if it has explicit stages:
+Prompt 管理应该是一等功能，而不是只有硬编码字符串。
 
-1. understand task
-2. retrieve context
-3. generate plan
-4. execute approved read actions
-5. propose write/deploy actions
-6. wait for approval
-7. continue execution
-8. verify CI/deployment/data output
-9. produce final summary
+### Prompt Registry 要求
 
-For V2/V3, this can evolve into a **Planner + Executor + Reviewer/Verifier** pattern.
+- 存储 Prompt Template 和 Prompt Version
+- 允许为不同任务类型/阶段选择不同版本
+- 每个模板可以标记一个 active version
+- 每次 AgentRun 要记录实际使用的 Prompt Version
+- 持久化渲染后的 System Prompt、关联上下文引用和最终摘要
 
-## Roadmap by Phase
+### Agent Workflow 形态
 
-## V1: Research-to-Deploy MVP
+V1 阶段单 Agent + 显式阶段就够用：
 
-### Goal
+1. 理解任务
+2. 检索上下文
+3. 调用只读工具
+4. 如需写操作则创建审批请求
+5. 等待审批
+6. 继续执行
+7. 验证结果
+8. 产出 Final Summary
 
-Deliver one end-to-end demo where a user submits a research/data task and the agent can use docs, database, GitHub, CI/CD, and deployment-status tools to complete a controlled workflow with human approval.
+后续 V2/V3 可以升级为 **Planner + Executor + Reviewer/Verifier**。
 
-### V1 Scope
+## 分阶段路线图
 
-- Build React Agent Workspace with:
-  - task input
-  - plan display
-  - tool-call timeline
-  - approval UI
-  - final summary and a simple chart/result section
+## V1：Research-to-Deploy MVP
 
-- Build FastAPI backend with:
-  - task/run APIs
-  - tool-call recording
-  - approval handling
-  - prompt registry CRUD
-  - result APIs for frontend
+### 目标
 
-- Build PostgreSQL schema for:
+交付一条端到端 demo：用户提交研究/数据任务，Agent 调用文档、数据库、GitHub、CI/CD、部署状态工具，在可控审批机制下完成任务并输出结果。
+
+### V1 范围
+
+- React Agent Workspace
+  - 任务输入
+  - 工具调用时间线
+  - 审批 UI
+  - 最终总结和简单图表
+
+- FastAPI 后端
+  - Task / Run API
+  - ToolCall 记录
+  - Approval 处理
+  - Prompt Registry CRUD
+  - 前端结果查询 API
+
+- PostgreSQL Schema
   - tasks
-  - agent runs
-  - tool calls
+  - agent_runs
+  - tool_calls
   - approvals
-  - prompt templates/versions
-  - basic dataset/pipeline metadata
+  - prompt templates / versions
+  - 基础 dataset / pipeline metadata
 
-- Integrate Memex/MCP for:
-  - docs/SOP retrieval
-  - GitHub / GitHub Actions status
-  - Argo CD / K8s read-only status
-  - Postgres read-only queries
+- Memex / MCP / 工具集成
+  - 文档/SOP 检索
+  - GitHub / GitHub Actions 状态
+  - Argo CD / K8s 只读状态
+  - Postgres 只读查询
 
-- Define one financial demo scenario:
-  - daily price / return / PnL / factor-style pipeline
-  - SQL-based data inspection
-  - one generated chart or dashboard-like result
-  - PR + CI + deployment status inspection as part of the workflow
+- 金融 demo 场景
+  - 日度价格 / return / PnL
+  - SQL 数据查询
+  - 图表展示
+  - 平台状态检查和最终分析总结
 
-### V1 Acceptance Criteria
+### V1 验收标准
 
-- A user can submit a task from the frontend and see a generated execution plan
-- The backend records all tool calls and run states
-- Docs/SOP retrieval works through Memex/MCP
-- At least one database query is executed and rendered in the final output
-- At least one GitHub/CI or Argo CD/K8s status check appears in the run trace
-- A write/deploy action is blocked until human approval is granted
-- Prompt version used by the run is stored and visible
+- 用户可以从前端提交任务并启动 Run
+- 后端能记录 Run 状态和 ToolCall Trace
+- 文档/SOP 检索可以通过 mock 或 MCP 返回结果
+- 至少有一次数据库查询会出现在 run trace 和 final summary 中
+- 当本地价格表没有目标 ticker 时，Agent 能回退调用 `fetch_market_data` 拉取外部行情并完成总结
+- 至少有一次 GitHub/CI 或 K8s 状态检查可以出现在 trace 中
+- 写操作会被审批机制阻断
+- Run 页面能看到使用的 Prompt Version、User Prompt、System Prompt、Tool Timeline、Final Summary
 
-## V2: Deeper Data and Ops Automation
+## V2：更强的数据和平台自动化
 
-### Goal
+### 目标
 
-Expand from a narrow MVP demo into a stronger platform that can reason over data assets, pipeline metadata, and platform status with better workflow structure.
+从 MVP 扩展成更完整的平台，让 Agent 能基于数据资产、pipeline 元数据和平台状态做更强的推理与操作。
 
-### V2 Scope
+### V2 范围
 
-- Add dataset/table and pipeline catalog pages
-- Add schema introspection and richer metadata tracking
-- Add data quality checks and freshness checks
-- Add controlled writes to staging tables or generated pipeline configs
-- Add richer Argo CD / K8s / Grafana status aggregation and incident summaries
-- Add failure diagnosis and rollback suggestions
-- Upgrade agent orchestration to multi-stage Planner / Executor / Reviewer
-- Add RAG over docs, schema docs, SOPs, and runbooks instead of only direct file retrieval
-- Improve frontend run visualization and linked artifacts
+- 增加 Dataset / Pipeline Catalog 页面
+- 增加 schema introspection 和元数据追踪
+- 增加数据质量检查和 freshness 检查
+- 增加受控写入 staging 表或生成 pipeline 配置的能力
+- 增加行情拉取结果落库能力，让 `fetch_market_data` 可以在审批后写回 `demo_prices` 或 staging 表
+- 增加 Argo CD / K8s / Grafana 状态聚合和异常摘要
+- 增加失败诊断和 rollback 建议
+- 把 Agent 编排升级成多阶段 Planner / Executor / Reviewer
+- 从“直接文档检索”升级到真正的 RAG
+- 优化 Run 可视化和 artifact 链接
 
-### V2 Acceptance Criteria
+### V2 验收标准
 
-- Users can inspect datasets, schema, and pipeline metadata in the UI
-- The agent can diagnose at least one CI/deployment/runtime failure scenario using ops tools and docs
-- The agent can generate or update a controlled pipeline artifact with approval
-- RAG-based context retrieval improves task grounding beyond fixed document lookup
+- 用户可以在 UI 查看数据集、schema、pipeline 元数据
+- Agent 能诊断至少一个 CI/部署/运行时失败场景
+- Agent 能在审批后生成或更新一个受控 pipeline artifact
+- RAG 检索能比固定文档查找提供更好的任务上下文
 
-## V3: Portfolio-Grade LLMOps, Evaluation, and Governance
+## V3：作品集级 LLMOps、评测与治理
 
-### Goal
+### 目标
 
-Turn the project into a portfolio-grade AI engineering system with stronger observability, prompt evaluation, governance, and polished demo narratives.
+把项目打磨成更完整的 AI Engineering portfolio 项目，强化可观测性、Prompt 评测、治理、安全和演示文档。
 
-### V3 Scope
+### V3 范围
 
-- Prompt and agent observability:
-  - prompt version used
-  - retrieved context
-  - tool traces
-  - latency and error categories
-  - approval audit trail
+- Prompt / Agent 可观测性
+  - 使用的 prompt version
+  - 检索上下文
+  - 工具轨迹
+  - 延迟和错误分类
+  - 审批审计记录
 
-- Prompt evaluation:
-  - curated benchmark tasks
-  - offline replay / regression comparison
-  - prompt version comparison
-  - success/failure labeling
+- Prompt 评测
+  - 固定 benchmark task 集
+  - 离线 replay / regression 对比
+  - prompt version 对比
+  - 成功/失败标注
 
-- Governance and safety:
-  - RBAC or role-based action scopes
-  - dangerous-tool classification
-  - mandatory approval for write/deploy/prod-like actions
-  - audit logs
-  - no secrets stored in repo
+- 治理与安全
+  - RBAC / action scope
+  - 危险工具分级
+  - 写操作/部署操作强制审批
+  - 审计日志
+  - 禁止 repo 内提交 secrets
 
-- Portfolio packaging:
-  - architecture diagram
-  - system design doc
-  - demo scripts
-  - JD mapping doc
-  - resume-ready project bullets
+- 作品集包装
+  - 架构图
+  - 系统设计文档
+  - 演示脚本
+  - JD mapping 文档
+  - 可直接写进简历的项目 bullet
 
-### V3 Acceptance Criteria
+### V3 验收标准
 
-- Runs are replayable and auditable
-- Prompt versions can be compared on a fixed task set
-- Human approval and tool-safety rules are clearly enforced and documented
-- The project has a polished demo flow and documentation suitable for job applications
+- Run 可回放、可审计
+- Prompt 版本可以在固定任务集上对比
+- 审批机制和工具安全规则清晰可验证
+- 项目文档和 demo 流程适合求职展示
 
-## Non-Goals for the First Phase
+## 第一阶段暂不做什么
 
-- Do not start with full cloud production deployment
-- Do not build a generic all-purpose agent platform without a financial research narrative
-- Do not implement heavy fine-tuning or embedding/reranker experiments before the core product workflow works
-- Do not let autonomous write/deploy actions bypass human approval in MVP
+- 不一开始就做完整云上生产部署
+- 不做一个缺少金融研究叙事的泛化 Agent 平台
+- 不在主流程没跑通前投入重型 fine-tuning / embedding 实验
+- 不允许 MVP 阶段绕过人工审批直接执行高风险写操作
 
-## Implementation Notes
+## 实现原则
 
-- Keep the first version small enough to demo, but architect it so each V2/V3 capability extends a real subsystem instead of being a rewrite.
-- Prefer one strong end-to-end demo scenario over many shallow tool integrations.
-- Reuse existing Memex ideas and components wherever practical, but keep this repo as the product-facing application layer.
-- Optimize the project narrative for AI Engineer interviews: full-stack GenAI, MCP/Agent orchestration, RAG, LLMOps, data engineering, and cloud-native operations.
+- 第一版要足够小，能稳定演示，但架构上要能自然扩展到 V2/V3
+- 优先做一条强端到端 demo，而不是很多浅层工具拼接
+- 能复用 Memex/MCP 思路的地方尽量复用
+- 项目叙事始终围绕 AI Engineer 面试关心的能力：全栈 GenAI、Agent/MCP 编排、RAG、LLMOps、数据工程、云原生运维
