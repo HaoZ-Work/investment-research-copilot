@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
-import { useNavigate } from 'react-router-dom'
+import { useLocation, useNavigate } from 'react-router-dom'
 import {
   createTask,
   getRun,
@@ -63,6 +63,7 @@ export default function AgentWorkspace() {
   const [selectedTaskId, setSelectedTaskId] = useState<string | null>(null)
 
   const navigate = useNavigate()
+  const location = useLocation()
   const qc = useQueryClient()
 
   const { data: tasks = [] } = useQuery({
@@ -103,6 +104,23 @@ export default function AgentWorkspace() {
       setSelectedTaskId(tasks[0].id)
     }
   }, [selectedTaskId, tasks])
+
+  useEffect(() => {
+    const state = location.state as {
+      prefillTask?: {
+        roleProfile: RoleProfile
+        title: string
+        description: string
+      }
+    } | null
+    if (!state?.prefillTask) {
+      return
+    }
+    setRoleProfile(state.prefillTask.roleProfile)
+    setTitle(state.prefillTask.title)
+    setDescription(state.prefillTask.description)
+    navigate('/', { replace: true, state: null })
+  }, [location.state, navigate])
 
   const { data: previewRun } = useQuery({
     queryKey: ['workspace-preview-run', selectedTaskId],

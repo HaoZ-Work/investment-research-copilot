@@ -86,6 +86,20 @@ CREATE TABLE IF NOT EXISTS demo_prices (
     PRIMARY KEY (date, ticker)
 );
 
+-- Dataset catalog metadata
+CREATE TABLE IF NOT EXISTS dataset_catalog (
+    table_name TEXT PRIMARY KEY,
+    display_name TEXT NOT NULL,
+    description TEXT NOT NULL,
+    owner_role TEXT NOT NULL DEFAULT 'financial_data_engineer',
+    business_domain TEXT NOT NULL DEFAULT 'market_data',
+    field_descriptions JSONB NOT NULL DEFAULT '{}'::jsonb,
+    default_time_column TEXT NOT NULL DEFAULT 'date',
+    default_entity_column TEXT NOT NULL DEFAULT 'ticker',
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
 -- Knowledge docs and chunks
 CREATE TABLE IF NOT EXISTS knowledge_documents (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -138,6 +152,8 @@ CREATE INDEX IF NOT EXISTS idx_tool_calls_run_id ON tool_calls(run_id);
 CREATE INDEX IF NOT EXISTS idx_approval_requests_run_id ON approval_requests(run_id);
 CREATE INDEX IF NOT EXISTS idx_approval_requests_status ON approval_requests(status);
 CREATE INDEX IF NOT EXISTS idx_demo_prices_ticker ON demo_prices(ticker);
+CREATE INDEX IF NOT EXISTS idx_dataset_catalog_owner_domain
+ON dataset_catalog(owner_role, business_domain);
 CREATE INDEX IF NOT EXISTS idx_knowledge_docs_role_scope ON knowledge_documents(role_profile, knowledge_scope, status);
 CREATE UNIQUE INDEX IF NOT EXISTS idx_knowledge_documents_title ON knowledge_documents(title);
 CREATE INDEX IF NOT EXISTS idx_knowledge_chunks_doc_id ON knowledge_chunks(document_id);

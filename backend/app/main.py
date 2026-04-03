@@ -4,7 +4,16 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.db.database import create_db_and_tables
-from app.api.routes import approvals, data, knowledge, prompts, providers, runs, tasks
+from app.api.routes import (
+    approvals,
+    catalog,
+    data,
+    knowledge,
+    prompts,
+    providers,
+    runs,
+    tasks,
+)
 
 
 @asynccontextmanager
@@ -38,6 +47,7 @@ app.include_router(runs.router, prefix="/runs", tags=["runs"])
 app.include_router(approvals.router, prefix="/approvals", tags=["approvals"])
 app.include_router(prompts.router, prefix="/prompts", tags=["prompts"])
 app.include_router(data.router, prefix="/data", tags=["data"])
+app.include_router(catalog.router, prefix="/catalog", tags=["catalog"])
 app.include_router(providers.router, prefix="/providers", tags=["providers"])
 app.include_router(knowledge.router, prefix="/knowledge", tags=["knowledge"])
 

@@ -114,3 +114,56 @@ export interface PromptSuggestion {
   version_id: string
   version: number
 }
+
+export interface DatasetCatalogSummary {
+  table_name: string
+  display_name: string
+  description: string
+  owner_role: RoleProfile | string
+  business_domain: string
+  row_count: number
+  latest_date: string | null
+  freshness_status: string
+  days_since_update: number | null
+}
+
+export interface DatasetColumn {
+  name: string
+  type: string
+  nullable: boolean
+  default: string | null
+  description: string | null
+}
+
+export interface TickerCoverage {
+  ticker: string
+  days: number
+  from_date: string | null
+  to_date: string | null
+  coverage_pct: number | null
+  missing_count: number | null
+  anomaly_count: number | null
+}
+
+export interface DatasetProfile {
+  table_name: string
+  display_name: string
+  description: string
+  owner_role: RoleProfile | string
+  business_domain: string
+  default_time_column: string
+  default_entity_column: string
+  row_count: number
+  latest_date: string | null
+  freshness_status: string
+  days_since_update: number | null
+  stale_threshold_days: number | null
+  columns: DatasetColumn[]
+  ticker_coverage: TickerCoverage[]
+  sample_rows: Record<string, unknown>[]
+  data_quality_summary: {
+    missing_dates_total?: number
+    anomaly_count_total?: number
+    notes?: string[]
+  }
+}

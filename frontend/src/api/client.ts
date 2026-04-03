@@ -2,6 +2,8 @@ import axios from 'axios'
 import type {
   Task, AgentRun, ToolCall, ApprovalRequest,
   DemoPrice,
+  DatasetCatalogSummary,
+  DatasetProfile,
   KnowledgeDocument,
   KnowledgeSearchResponse,
   PromptKind,
@@ -91,6 +93,16 @@ export const getPrices = (ticker: string, days = 30) =>
 
 export const listTickers = () =>
   api.get<string[]>('/data/tickers').then(r => r.data)
+
+// Data Catalog
+export const listCatalogTables = () =>
+  api.get<DatasetCatalogSummary[]>('/catalog/tables').then(r => r.data)
+
+export const getCatalogTable = (tableName: string) =>
+  api.get<DatasetProfile>(`/catalog/tables/${tableName}`).then(r => r.data)
+
+export const runCatalogProfile = (tableName: string) =>
+  api.post<DatasetProfile>(`/catalog/tables/${tableName}/profile`).then(r => r.data)
 
 // Knowledge docs
 export const listKnowledgeDocuments = (params?: {

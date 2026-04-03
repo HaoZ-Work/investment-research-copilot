@@ -29,14 +29,26 @@
 - Prompt Version 可以激活，Run 会记录实际使用的版本
 - Prompt Registry 已拆成 `Role Prompts` 和 `Task Templates` 两类对象，支持在 UI 里新增模板、编辑版本、保存并激活新版本
 - Knowledge Docs 已支持内置 Markdown 文档管理、发布重建索引、按角色/知识域检索测试
+- Data Catalog 已支持展示 `demo_prices` 的表元数据、schema、字段解释、freshness、ticker coverage、sample rows、数据质量摘要，以及一键跳转 Workspace 预填数据审计任务
+- Data Catalog 元数据已通过 `get_dataset_catalog` 暴露给 Agent；`financial_data_engineer` 默认会先查共享 catalog 语义层，再看物理 schema 和数据行
 - `retrieve_docs` 已优先从内置 `knowledge_chunks` 的 pgvector embedding 索引做向量检索并返回 sources，知识库无命中时再回退 Memex/mock
 - PostgreSQL 存储核心业务对象和 demo price 数据
 - `demo_prices` 已改为启动时从 Yahoo Finance 拉取真实 MSFT/AAPL/GOOGL 日线数据，不再随机生成
-- 写操作工具已接入 ApprovalRequest 机制
+- 写操作工具已接入 ApprovalRequest 机制，审批通过/拒绝后 AgentOrchestrator 自动注入决策摘要消息，LLM 正确续跑完成任务；ToolCall 状态从 `blocked` 同步更新为 `approved`/`rejected`
+- DB 工具已大幅扩充（共 11 个）：`list_tables`、`describe_table`、`list_tickers`、`query_db`（exploration）；`get_price_stats`、`check_data_freshness`、`get_missing_dates`、`detect_price_anomalies`、`compare_tickers`（analysis）；`insert_price_data`、`delete_prices`（write，需审批）
+- Agent loop 最大迭代次数从 10 提升至 20，支持写操作审批等待后继续运行
 - Docker Compose 已支持绑定 Tailscale IP，并在 backend 启动时先执行 migration 再 seed demo data
 - backend 容器已支持只读挂载宿主机 LLM provider 配置文件
 - `financial_researcher` 和 `financial_data_engineer` 已有各自默认 Prompt；researcher 默认不检查平台健康，data engineer 默认偏数据质量/回退路径验证
 - Gemini tool-calling、Run Detail task/run 回退、Tool Timeline 展示、User Prompt 展示等问题已修复
+
+### 仍需优先补齐的 JD 关键能力
+
+- **LLMOps / Prompt & RAG 评测闭环**：固定 benchmark task 集，比较不同 Prompt Version / RAG 命中文档 / final summary 质量，支持离线 replay 和回归对比
+- **测试工程化**：补 Agent/RAG/Data Catalog/Approval 的 pytest 集成测试，以及前端 Playwright E2E，覆盖“创建任务 -> 调工具 -> 审批 -> 输出结果”主链路
+- **工具安全治理**：`query_db` 从 SELECT-only 进一步升级到表/字段白名单、危险 SQL 关键字拦截、action scope 分级和审计说明
+- **Pipeline Catalog / Lineage / Run Status**：在当前 `dataset_catalog` 之上补 pipeline 元数据、上游/下游血缘、最近运行状态、SLA/freshness 风险
+- **作品集包装材料**：补 demo script、架构讲解稿、英文项目 bullet，并持续更新 `jd-mapping.md`
 
 ## 产品定位
 
@@ -111,9 +123,9 @@ V1 只保留一个 Agent，默认服务 `financial_researcher`，但通过 `Task
 
 - **Data / Pipeline Catalog**
   - 数据集/表元数据
-  - Pipeline 元数据
-  - Schema 和 freshness 信息
-  - 生成 SQL 和图表引用
+  - Schema、字段解释、freshness、row count、ticker coverage、sample rows 和数据质量摘要
+  - 从表详情一键生成面向 Data Engineer 的 Agent 任务
+  - 后续扩展 Pipeline 元数据、lineage、SLA 和 pipeline run 状态
 
 - **Ops Status**
   - CI/CD 状态
@@ -137,8 +149,8 @@ V1 只保留一个 Agent，默认服务 `financial_researcher`，但通过 `Task
 
 - `agent/`: 单 Agent 编排、Agent loop、Run 生命周期推进
 - `tools/`: tool registry、共享审批策略、local/MCP tool adapter
-- `knowledge/`: 统一知识检索入口，V1 先薄封装现有 `retrieve_docs`
 - `knowledge/`: 文档切 chunk、DB-backed 检索打分、统一 `retrieve_knowledge` 入口
+- `services/catalog_service.py`: Data Catalog 聚合画像服务，API 和 `get_dataset_catalog` tool 复用同一份语义元数据
 - `prompts/`: role profile 定义、按角色选择 system prompt / active prompt version
 
 ### 核心领域对象
@@ -154,6 +166,7 @@ V1 只保留一个 Agent，默认服务 `financial_researcher`，但通过 `Task
 - `PipelineMetadata`: Pipeline 元数据
 - `KnowledgeDocument`: 内置文档平台中的 Markdown 知识源
 - `KnowledgeChunk`: 发布后生成的检索切片
+- `DatasetCatalog`: 数据资产元数据，包含表说明、owner role、业务域、字段解释和默认时间/实体列；同时作为“人和 Agent 共用”的 catalog 语义层
 
 ### 默认审批策略
 
@@ -215,6 +228,7 @@ MVP 阶段 PostgreSQL + pgvector 足够作为主数据库和向量检索层。�
 
 - **Data**
   - 查看表结构
+  - 从 Dataset Catalog 读取表业务语义、字段解释、owner、freshness 和 ticker coverage
   - 执行只读 SQL
   - 当本地表缺失某个 ticker 时，联网拉取外部行情数据用于分析
   - 审批后写入受控 pipeline 元数据或 staging 输出
@@ -336,16 +350,17 @@ V1 阶段单 Agent + Role-based Prompt + 显式阶段就够用：
 
 ### V2 范围
 
-- 增加 Dataset / Pipeline Catalog 页面
-- 增加 schema introspection 和元数据追踪
-- 增加数据质量检查和 freshness 检查
+- ✅ Dataset Catalog 页面和 shared semantic layer（`dataset_catalog` + `/catalog` API + `get_dataset_catalog`）已实现
+- 增加 Pipeline Catalog / Lineage / Pipeline Run Status 页面和后端元数据表
+- ✅ schema introspection 和字段级元数据展示已实现（`describe_table` + `dataset_catalog.field_descriptions`）
+- ✅ 数据质量检查和 freshness 检查（`check_data_freshness`、`get_missing_dates`、`detect_price_anomalies`、`compare_tickers` 已实现）
 - 增加受控写入 staging 表或生成 pipeline 配置的能力
 - 增加行情拉取结果落库能力，让 `fetch_market_data` 可以在审批后写回 `demo_prices` 或 staging 表
 - 增加 Argo CD / K8s / Grafana 状态聚合和异常摘要
 - 增加失败诊断和 rollback 建议
 - 把 Agent 编排升级成多阶段 Planner / Executor / Reviewer
-- 从“直接文档检索”升级到真正的 RAG
-- 从本地 hashing embedding 升级到真实 embedding 模型服务，并补文档引用评测
+- ✅ 从“直接文档检索”升级到 pgvector RAG + OpenAI-compatible embedding provider 已实现
+- 补文档引用质量评测、RAG hit relevance benchmark 和 Prompt/RAG 回归对比
 - 优化 Run 可视化和 artifact 链接
 
 ### V2 验收标准
@@ -375,10 +390,17 @@ V1 阶段单 Agent + Role-based Prompt + 显式阶段就够用：
   - 离线 replay / regression 对比
   - prompt version 对比
   - 成功/失败标注
+  - RAG hit relevance / source citation quality 对比
+
+- 测试工程化
+  - pytest 覆盖 Agent loop、RAG retrieval、Data Catalog service、approval resume
+  - Playwright 覆盖 Workspace、Run Detail、Knowledge Docs、Data Catalog 主流程
+  - CI 中执行前后端测试和 build
 
 - 治理与安全
   - RBAC / action scope
   - 危险工具分级
+  - `query_db` 表白名单、字段白名单、危险 SQL 拦截
   - 写操作/部署操作强制审批
   - 审计日志
   - 禁止 repo 内提交 secrets
@@ -401,7 +423,7 @@ V1 阶段单 Agent + Role-based Prompt + 显式阶段就够用：
 
 - 不一开始就做完整云上生产部署
 - 不做一个缺少金融研究叙事的泛化 Agent 平台
-- 不在主流程没跑通前投入重型 fine-tuning / embedding 实验
+- 不在评测闭环和工具治理没补齐前投入重型 fine-tuning / 强化学习实验
 - 不允许 MVP 阶段绕过人工审批直接执行高风险写操作
 
 ## 实现原则

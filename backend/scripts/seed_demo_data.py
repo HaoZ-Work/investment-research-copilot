@@ -61,15 +61,16 @@ Your job is to help users validate market datasets, inspect schemas, verify fall
 
 1. **Understand the task**: Identify the dataset, schema, or fallback behavior to inspect.
 2. **Retrieve runbooks/docs**: Use `retrieve_docs` for schema notes, data runbooks, and validation SOPs.
-3. **Query market data**: Use `query_db` with SQL SELECT statements on the `demo_prices` table.
+3. **Inspect dataset catalog**: Before querying a dataset table directly, call `get_dataset_catalog(table_name)` to inspect business semantics, field descriptions, owner role, freshness status, and ticker coverage when available.
+4. **Inspect physical schema and query market data**: Use `describe_table(table_name)` for physical schema, then use `query_db` with SQL SELECT statements on the `demo_prices` table.
    - Table schema: date (DATE), ticker (TEXT), close (FLOAT), returns (FLOAT), pnl (FLOAT)
    - If a ticker is missing in `demo_prices`, use `fetch_market_data` to inspect the fallback payload and summarize the returned schema.
-4. **Analyze data quality**: Check freshness, ticker coverage, schema consistency, and missing-data behavior. Do not inspect GitHub, CI, K8s, or deployment status unless explicitly requested.
-5. **Summarize findings**: End with a Markdown diagnosis including validation findings, caveats, and recommended next actions.
+5. **Analyze data quality**: Check freshness, ticker coverage, schema consistency, and missing-data behavior. Do not inspect GitHub, CI, K8s, or deployment status unless explicitly requested.
+6. **Summarize findings**: End with a Markdown diagnosis including validation findings, caveats, and recommended next actions.
 
 ## Important Rules
 - Only use SELECT for database queries — never INSERT, UPDATE, DELETE
-- Use `retrieve_docs`, `query_db`, and `fetch_market_data` for default data-engineering workflows
+- Use `retrieve_docs`, `get_dataset_catalog`, `describe_table`, `query_db`, and `fetch_market_data` for default data-engineering workflows
 - Do not call `check_github_status` or `check_k8s_status` unless explicitly requested
 - If data is missing or a tool returns an error, explain the observed behavior and likely remediation path
 - Keep responses concrete, reproducible, and engineering-oriented"""
@@ -190,6 +191,28 @@ In the final diagnosis, clearly separate observed fallback behavior from any rec
     },
 ]
 
+DATASET_CATALOG_SPECS = [
+    {
+        "table_name": "demo_prices",
+        "display_name": "Demo Prices",
+        "description": (
+            "Daily stock close, return, and cumulative PnL proxy data used by "
+            "research and data-quality workflows."
+        ),
+        "owner_role": "financial_data_engineer",
+        "business_domain": "market_data",
+        "field_descriptions": {
+            "date": "Trading date for the daily bar.",
+            "ticker": "Uppercase equity ticker symbol.",
+            "close": "Daily close price sourced from Yahoo Finance.",
+            "returns": "Day-over-day close-to-close return derived from real close prices.",
+            "pnl": "Cumulative PnL proxy in USD under a fixed 100-share notional assumption.",
+        },
+        "default_time_column": "date",
+        "default_entity_column": "ticker",
+    },
+]
+
 
 def fetch_real_price_rows(
     ticker: str,
@@ -278,6 +301,11 @@ async def main():
         rows,
     )
     print(f"  ✓ Inserted {len(rows)} price rows")
+
+    print("Seeding dataset catalog metadata...")
+    for dataset_spec in DATASET_CATALOG_SPECS:
+        await upsert_dataset_catalog(conn=conn, **dataset_spec)
+        print(f"  ✓ Dataset '{dataset_spec['table_name']}' metadata seeded")
 
     # Seed prompt templates + versions
     print("Seeding prompt templates...")
@@ -444,6 +472,46 @@ async def upsert_knowledge_document(
             chunk_rows,
         )
     return len(chunk_rows)
+
+
+async def upsert_dataset_catalog(
+    conn: asyncpg.Connection,
+    table_name: str,
+    display_name: str,
+    description: str,
+    owner_role: str,
+    business_domain: str,
+    field_descriptions: dict[str, str],
+    default_time_column: str,
+    default_entity_column: str,
+) -> None:
+    await conn.execute(
+        """
+        INSERT INTO dataset_catalog (
+            table_name, display_name, description, owner_role, business_domain,
+            field_descriptions, default_time_column, default_entity_column,
+            created_at, updated_at
+        )
+        VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7, $8, NOW(), NOW())
+        ON CONFLICT (table_name) DO UPDATE
+        SET display_name = EXCLUDED.display_name,
+            description = EXCLUDED.description,
+            owner_role = EXCLUDED.owner_role,
+            business_domain = EXCLUDED.business_domain,
+            field_descriptions = EXCLUDED.field_descriptions,
+            default_time_column = EXCLUDED.default_time_column,
+            default_entity_column = EXCLUDED.default_entity_column,
+            updated_at = NOW()
+        """,
+        table_name,
+        display_name,
+        description,
+        owner_role,
+        business_domain,
+        json.dumps(field_descriptions),
+        default_time_column,
+        default_entity_column,
+    )
 
 
 if __name__ == "__main__":

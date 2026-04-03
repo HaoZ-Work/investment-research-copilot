@@ -86,6 +86,27 @@ TOOLS: list[dict] = [
     {
         "type": "function",
         "function": {
+            "name": "get_dataset_catalog",
+            "description": (
+                "Retrieve business metadata, field descriptions, freshness, "
+                "ticker coverage, and sample rows for a dataset table from "
+                "the shared Dataset Catalog semantic layer."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "table_name": {
+                        "type": "string",
+                        "description": "Dataset table name, e.g. demo_prices",
+                    },
+                },
+                "required": ["table_name"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
             "name": "list_tickers",
             "description": (
                 "List all stock tickers available in the demo_prices "

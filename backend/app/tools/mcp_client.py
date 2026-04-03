@@ -9,6 +9,7 @@ import httpx
 
 from app.core.config import settings
 from app.knowledge.retrieval import retrieve_knowledge
+from app.services.catalog_service import get_dataset_catalog_profile
 from app.tools.db_tool import (
     check_data_freshness,
     compare_tickers,
@@ -39,6 +40,7 @@ __all__ = [
     "describe_table",
     "detect_price_anomalies",
     "fetch_market_data",
+    "get_dataset_catalog",
     "get_missing_dates",
     "get_price_stats",
     "insert_price_data",
@@ -145,6 +147,20 @@ async def fetch_market_data(ticker: str, days: int = 30) -> dict:
     }
 
 
+async def get_dataset_catalog(table_name: str) -> dict:
+    """Return business metadata, schema descriptions, and data quality profile."""
+    try:
+        profile = await get_dataset_catalog_profile(table_name=table_name)
+    except ValueError as exc:
+        return {"table_name": table_name, "error": str(exc)}
+    if profile is None:
+        return {
+            "table_name": table_name,
+            "error": f"Dataset metadata not found for table: {table_name}",
+        }
+    return profile.model_dump()
+
+
 async def check_github_status(repo: str) -> dict:
     """Fetch recent workflow runs and open PRs for a GitHub repo."""
     if not settings.github_token:
@@ -217,6 +233,7 @@ TOOL_REGISTRY: dict[str, Any] = {
     "list_tables": list_tables,
     "describe_table": describe_table,
     "list_tickers": list_tickers,
+    "get_dataset_catalog": get_dataset_catalog,
     "query_db": query_db,
     # DB — analysis
     "get_price_stats": get_price_stats,

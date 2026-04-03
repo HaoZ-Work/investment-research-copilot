@@ -11,6 +11,10 @@ const STATUS_STYLES: Record<string, string> = {
   blocked: 'bg-orange-900 text-orange-300',
   approved: 'bg-green-900 text-green-300',
   rejected: 'bg-red-900 text-red-300',
+  fresh: 'bg-green-900 text-green-300',
+  stale: 'bg-red-900 text-red-300',
+  empty: 'bg-gray-700 text-gray-300',
+  unknown: 'bg-gray-700 text-gray-300',
 }
 
 export default function StatusBadge({ status }: Props) {

@@ -37,8 +37,13 @@
   - 支持文档新增、编辑、发布、重建索引
   - 支持在页面里直接测试 pgvector RAG chunk 召回结果和 score
 
+- **Data Catalog**
+  - 以产品化方式展示业务表元数据、字段解释、freshness、row count、ticker coverage、sample rows 和数据质量摘要
+  - 支持对单表重新运行 profile
+  - 支持从表详情一键跳回 Workspace，并自动预填面向 `financial_data_engineer` 的数据审计任务
+
 - **后端 Agent 编排**
-  - FastAPI 提供 Task / Run / Approval / Prompt / Data / Provider API
+  - FastAPI 提供 Task / Run / Approval / Prompt / Data / Catalog / Knowledge / Provider API
   - `AgentOrchestrator` 负责执行 Agent loop
   - 通过 `litellm` 对接当前激活的模型提供方
   - 支持 Gemini / Claude / GPT provider 切换
@@ -49,6 +54,7 @@
 
   DB 探索类（只读）：
   - `list_tables`: 列出数据库所有表
+  - `get_dataset_catalog(table_name)`: 从共享 Data Catalog 语义层读取表业务说明、字段解释、freshness、ticker coverage、sample rows 和数据质量摘要
   - `describe_table(table_name)`: 返回表结构（列名/类型/nullable）、行数、最多 3 行 sample data
   - `list_tickers`: 列出 `demo_prices` 中所有 ticker 及日期范围和记录数
   - `query_db(sql)`: 执行只读 SELECT，最多返回 100 行
@@ -74,7 +80,7 @@
   - `write_code` / `create_pr` / `trigger_deploy`: 代码/PR/部署操作，默认要求人工审批
 
 - **数据与存储**
-  - PostgreSQL 存储 Task、AgentRun、ToolCall、ApprovalRequest、PromptTemplate、PromptVersion、DemoPrice
+  - PostgreSQL 存储 Task、AgentRun、ToolCall、ApprovalRequest、PromptTemplate、PromptVersion、DemoPrice、DatasetCatalog
   - PostgreSQL 也存储内置知识文档 `knowledge_documents` 和检索切片 `knowledge_chunks`
   - 启动时自动建表
   - `demo_prices` 启动时从 Yahoo Finance 拉取 MSFT/AAPL/GOOGL 真实日线数据入库，returns/PnL 由真实 close 推导，不再随机生成
@@ -207,9 +213,18 @@ LLM provider 配置会从宿主机只读挂载到容器内 `/providers/providers
   - `KnowledgeChunk` 是发布后生成的检索切片，按 `role_profile` 和 `knowledge_scope` 过滤召回
   - 当前 V1 已使用 `pgvector` embedding 检索；默认通过 `api-proxy-embedding` 调用 OpenAI-compatible `text-embedding-3-small` 生成 1536 维向量，若 embedding provider 不可用会自动回退到本地 `local_hashing / hashing-1536`
 
-## 路线图
+- **DatasetCatalog**
+  - 描述业务表的 display name、业务说明、owner role、domain、字段解释和默认时间/实体列
+  - `/catalog` API 会在元数据之上聚合 schema、freshness、ticker coverage、sample rows 和数据质量摘要
+  - 同一份元数据也会通过 `get_dataset_catalog` 暴露给 Agent，实现“人和 Agent 共用一层 catalog 语义”
 
-详细规划见 [docs/roadmap.md](/home/dtdysh/ai_engineer_project/Project/investment-research-copilot/docs/roadmap.md)。
+## 文档
+
+| 文档 | 说明 |
+|------|------|
+| [docs/architecture.md](docs/architecture.md) | 系统架构图、数据流、工具体系、目录结构 |
+| [docs/jd-mapping.md](docs/jd-mapping.md) | JD 能力点逐条对应项目实现，含简历 Bullet |
+| [docs/roadmap.md](docs/roadmap.md) | V1/V2/V3 分阶段路线图和验收标准 |
 
 ## 当前已知限制
 
