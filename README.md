@@ -9,25 +9,33 @@
 - **Agent Workspace**
   - 创建研究任务 Task
   - 选择 Role Profile：`financial_researcher` / `financial_data_engineer`
-  - 不同 Role Profile 展示不同默认任务建议
+  - 不同 Role Profile 展示不同默认任务建议，任务建议来自 Prompt Registry 里的 `Task Templates`
   - 一键启动 Agent Run
   - 查看最近任务状态
   - 查看待审批操作
-  - 在右侧预览区查看 Final Summary Markdown 报告和按 ticker 拆分的结果图表
+  - 在右侧预览区查看 Final Summary Markdown 报告、Knowledge Evidence、按 ticker 拆分的结果图表
 
 - **Run Detail**
   - 查看本次 Run 的状态、开始/结束时间
   - 查看用户输入的 User Prompt
   - 查看本次执行使用的 System Prompt / Prompt Version
   - 查看 Tool Call Timeline
+  - 查看 Knowledge Evidence：本次 `retrieve_docs` 使用的 query、命中文档、chunk score、source chunk 内容
   - 查看 Final Summary
   - 支持从 `task_id` 自动回退找到对应 latest run
 
 - **Prompt Registry**
-  - 管理 Prompt Template
-  - 查看 Prompt Version
+  - 按角色维护 `Role Prompts` 和 `Task Templates`
+  - 新增 Prompt Template
+  - 编辑并保存新的 Prompt Version
   - 激活某个 Prompt Version
   - Run 会记录实际使用的 Prompt Version
+
+- **Knowledge Docs**
+  - 内置轻量 Markdown 文档平台
+  - 按 `role_profile` / `knowledge_scope` / `tags` 管理知识文档
+  - 支持文档新增、编辑、发布、重建索引
+  - 支持在页面里直接测试 pgvector RAG chunk 召回结果和 score
 
 - **后端 Agent 编排**
   - FastAPI 提供 Task / Run / Approval / Prompt / Data / Provider API
@@ -37,18 +45,40 @@
   - 自动记录每次工具调用 ToolCall
   - 只读工具直接执行，写操作工具进入人工审批
 
-- **工具能力**
-  - `query_db`: 对 `demo_prices` 表执行只读 SQL 查询
-  - `fetch_market_data`: 当本地库里没有对应 ticker 行情时，从 Yahoo Finance 拉取最近日线数据并返回结构化结果
-  - `retrieve_docs`: 文档/SOP 检索；未配置 Memex 时返回 mock 结果
-  - `check_github_status`: GitHub 状态检查；未配置 token 时返回 mock 结果
-  - `check_k8s_status`: K8s 状态检查；未配置 Memex 时返回 mock 结果
-  - `write_code` / `create_pr` / `trigger_deploy`: 高风险写操作，默认要求人工审批
+- **工具能力（共 18 个）**
+
+  DB 探索类（只读）：
+  - `list_tables`: 列出数据库所有表
+  - `describe_table(table_name)`: 返回表结构（列名/类型/nullable）、行数、最多 3 行 sample data
+  - `list_tickers`: 列出 `demo_prices` 中所有 ticker 及日期范围和记录数
+  - `query_db(sql)`: 执行只读 SELECT，最多返回 100 行
+
+  DB 分析类（只读）：
+  - `get_price_stats(ticker, days)`: 统计摘要 — avg_return、volatility、max_drawdown、total_pnl、price_change_pct
+  - `check_data_freshness(table_name)`: 数据新鲜度检查 — 最新记录时间、距今天数、fresh/stale 判断
+  - `get_missing_dates(ticker, start_date, end_date)`: 时序缺口检测 — 缺失工作日列表 + 覆盖率 %
+  - `detect_price_anomalies(ticker, days, z_threshold)`: 收益率异常值检测（Z-score 超阈值的日期）
+  - `compare_tickers(tickers, days)`: 多 ticker 对比 — Pearson 相关矩阵 + 各 ticker 核心统计
+
+  DB 写操作（需人工审批）：
+  - `insert_price_data(ticker, date, close, ...)`: 写入价格记录，触发审批流程
+  - `delete_prices(ticker, before_date)`: 删除价格记录，触发审批流程
+
+  外部工具：
+  - `fetch_market_data(ticker, days)`: 当本地库里没有对应 ticker 行情时，从 Yahoo Finance 拉取最近日线数据并返回结构化结果
+  - `retrieve_docs(query)`: 优先从内置 Knowledge Docs 的 pgvector chunk embedding 索引检索文档/SOP/runbook，并返回 sources；如果知识库无命中且未配置 Memex，则回退 mock
+  - `check_github_status(repo)`: GitHub 状态检查；未配置 token 时返回 mock 结果
+  - `check_k8s_status(namespace)`: K8s 状态检查；未配置 Memex 时返回 mock 结果
+
+  高风险写操作（需人工审批）：
+  - `write_code` / `create_pr` / `trigger_deploy`: 代码/PR/部署操作，默认要求人工审批
 
 - **数据与存储**
   - PostgreSQL 存储 Task、AgentRun、ToolCall、ApprovalRequest、PromptTemplate、PromptVersion、DemoPrice
+  - PostgreSQL 也存储内置知识文档 `knowledge_documents` 和检索切片 `knowledge_chunks`
   - 启动时自动建表
   - `demo_prices` 启动时从 Yahoo Finance 拉取 MSFT/AAPL/GOOGL 真实日线数据入库，returns/PnL 由真实 close 推导，不再随机生成
+  - 启动时自动 seed 4 篇示例 Knowledge Docs，并发布成可检索 chunks
 
 - **测试**
   - 后端 pytest 覆盖 Task、Approval、MCP Client 关键逻辑
@@ -59,7 +89,7 @@
 
 - **Frontend:** React + TypeScript + Vite + React Query + Recharts + Tailwind CSS
 - **Backend:** FastAPI + SQLModel + SQLAlchemy Async + PostgreSQL + litellm
-- **Database:** PostgreSQL
+- **Database:** PostgreSQL + pgvector
 - **Agent / Tool Layer:** 自定义工具封装 + 预留 Memex / MCP 集成入口
 - **Prompt Governance:** Prompt Template / Prompt Version / Active Version 管理 + 基于 Role Profile 的 Prompt 路由 + Run 绑定 Prompt Version
 
@@ -167,8 +197,15 @@ LLM provider 配置会从宿主机只读挂载到容器内 `/providers/providers
   - 例如写代码、创建 PR、触发部署
 
 - **PromptTemplate / PromptVersion**
-  - 管理可版本化的系统提示词
+  - 管理可版本化的 `Role Prompts` 和 `Task Templates`
+  - `prompt_kind = role_prompt` 时作为角色系统提示词，由 Agent Run 按 `Task.role_profile` 路由
+  - `prompt_kind = task_template` 时作为 Workspace 可复用任务模板，用来减少重复输入
   - 每次 Run 会绑定当时实际启用的 Prompt Version，方便审计和对比
+
+- **KnowledgeDocument / KnowledgeChunk**
+  - `KnowledgeDocument` 是内置文档平台里的 Markdown 原始知识
+  - `KnowledgeChunk` 是发布后生成的检索切片，按 `role_profile` 和 `knowledge_scope` 过滤召回
+  - 当前 V1 已使用 `pgvector` embedding 检索；默认通过 `api-proxy-embedding` 调用 OpenAI-compatible `text-embedding-3-small` 生成 1536 维向量，若 embedding provider 不可用会自动回退到本地 `local_hashing / hashing-1536`
 
 ## 路线图
 
@@ -176,11 +213,12 @@ LLM provider 配置会从宿主机只读挂载到容器内 `/providers/providers
 
 ## 当前已知限制
 
-- `retrieve_docs` 和 `check_k8s_status` 在未配置 Memex MCP 时会返回 mock
+- `retrieve_docs` 当前 V1 已使用 `pgvector` 向量检索，默认 embedding provider 是 `api-proxy-embedding / text-embedding-3-small`；如果该 provider 不可用会自动 fallback 到 `local_hashing / hashing-1536`，如果本地知识库无命中且未配置 Memex MCP，会回退 mock
+- `check_k8s_status` 在未配置 Memex MCP 时会返回 mock
 - `check_github_status` 在未配置 `GITHUB_TOKEN` 时会返回 mock
 - 如果 Docker 环境里没有正确挂载 provider 配置文件，Agent LLM 调用会失败；当前 compose 默认从宿主机 `LLM_PROVIDERS_FILE_HOST` 只读挂载
 - `fetch_market_data` 目前是只读拉取并返回给 Agent 总结，暂时不会自动写回 `demo_prices`
-- 目前 Tool Approval 已有后端模型和 UI，但“审批通过后自动续跑写操作”的产品闭环还可以继续加强
+- 审批通过/拒绝后，`AgentOrchestrator` 会自动注入审批决策摘要消息，LLM 得知结果后继续完成任务；Agent loop 最大迭代次数为 20 次
 - 前端 Run Detail 目前展示的是一次 Run 的执行结果，还没有做完整对话消息轨迹回放
 - Workspace 右侧结果图表会按 ticker 分开渲染；如果 SQL 返回多 ticker 混合行，会拆成多个单 ticker 图表，避免跨 ticker 锯齿连线
 - README 和 compose 中的 Tailscale IP 默认是当前机器 `100.104.253.32`，换机器后需要用 `tailscale ip -4` 更新 `TAILSCALE_HOST_IP`

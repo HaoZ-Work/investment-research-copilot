@@ -1,7 +1,14 @@
 import axios from 'axios'
 import type {
   Task, AgentRun, ToolCall, ApprovalRequest,
-  PromptTemplate, PromptVersion, DemoPrice, RoleProfile,
+  DemoPrice,
+  KnowledgeDocument,
+  KnowledgeSearchResponse,
+  PromptKind,
+  PromptSuggestion,
+  PromptTemplate,
+  PromptVersion,
+  RoleProfile,
 } from '../types'
 
 const api = axios.create({
@@ -47,14 +54,29 @@ export const rejectRequest = (id: string) =>
   api.post<ApprovalRequest>(`/approvals/${id}/reject`, { decided_by: 'user' }).then(r => r.data)
 
 // Prompts
-export const listPromptTemplates = () =>
-  api.get<PromptTemplate[]>('/prompts').then(r => r.data)
+export const listPromptTemplates = (params?: { prompt_kind?: PromptKind; task_type?: RoleProfile }) =>
+  api.get<PromptTemplate[]>('/prompts', { params }).then(r => r.data)
+
+export const createPromptTemplate = (data: {
+  name: string
+  task_type: RoleProfile
+  prompt_kind: PromptKind
+  description?: string
+}) => api.post<PromptTemplate>('/prompts', data).then(r => r.data)
 
 export const getPromptVersions = (templateId: string) =>
   api.get<PromptVersion[]>(`/prompts/${templateId}/versions`).then(r => r.data)
 
+export const createPromptVersion = (templateId: string, content: string) =>
+  api.post<PromptVersion>(`/prompts/${templateId}/versions`, { content }).then(r => r.data)
+
 export const activatePromptVersion = (templateId: string, versionId: string) =>
   api.post<PromptVersion>(`/prompts/${templateId}/versions/${versionId}/activate`).then(r => r.data)
+
+export const listTaskSuggestions = (roleProfile: RoleProfile) =>
+  api.get<PromptSuggestion[]>('/prompts/task-suggestions', {
+    params: { role_profile: roleProfile },
+  }).then(r => r.data)
 
 // Providers
 export const listProviders = () =>
@@ -69,3 +91,44 @@ export const getPrices = (ticker: string, days = 30) =>
 
 export const listTickers = () =>
   api.get<string[]>('/data/tickers').then(r => r.data)
+
+// Knowledge docs
+export const listKnowledgeDocuments = (params?: {
+  role_profile?: RoleProfile
+  knowledge_scope?: string
+  status?: 'draft' | 'published'
+}) => api.get<KnowledgeDocument[]>('/knowledge/docs', { params }).then(r => r.data)
+
+export const createKnowledgeDocument = (data: {
+  title: string
+  content_md: string
+  role_profile: RoleProfile
+  knowledge_scope: string
+  tags: string[]
+  status: 'draft' | 'published'
+}) => api.post<KnowledgeDocument>('/knowledge/docs', data).then(r => r.data)
+
+export const updateKnowledgeDocument = (
+  documentId: string,
+  data: {
+    title: string
+    content_md: string
+    role_profile: RoleProfile
+    knowledge_scope: string
+    tags: string[]
+    status: 'draft' | 'published'
+  },
+) => api.put<KnowledgeDocument>(`/knowledge/docs/${documentId}`, data).then(r => r.data)
+
+export const publishKnowledgeDocument = (documentId: string) =>
+  api.post<KnowledgeDocument>(`/knowledge/docs/${documentId}/publish`).then(r => r.data)
+
+export const reindexKnowledgeDocuments = () =>
+  api.post<{ status: string; chunk_count: number }>('/knowledge/reindex').then(r => r.data)
+
+export const searchKnowledge = (data: {
+  query: string
+  role_profile: RoleProfile
+  knowledge_scope?: string | null
+  top_k?: number
+}) => api.post<KnowledgeSearchResponse>('/knowledge/search', data).then(r => r.data)

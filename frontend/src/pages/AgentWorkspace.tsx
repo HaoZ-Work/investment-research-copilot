@@ -6,6 +6,7 @@ import {
   getRun,
   getRunToolCalls,
   listApprovals,
+  listTaskSuggestions,
   listTasks,
   runTask,
 } from '../api/client'
@@ -28,7 +29,7 @@ const ROLE_OPTIONS: Array<{ value: RoleProfile; label: string; description: stri
   },
 ]
 
-const DEMO_TASKS_BY_ROLE: Record<RoleProfile, Array<{ title: string; description: string }>> = {
+const FALLBACK_TASKS_BY_ROLE: Record<RoleProfile, Array<{ title: string; description: string }>> = {
   financial_researcher: [
     {
       title: 'MSFT 30D investment research memo',
@@ -60,7 +61,6 @@ export default function AgentWorkspace() {
   const [description, setDescription] = useState('')
   const [roleProfile, setRoleProfile] = useState<RoleProfile>('financial_researcher')
   const [selectedTaskId, setSelectedTaskId] = useState<string | null>(null)
-  const demoTasks = useMemo(() => DEMO_TASKS_BY_ROLE[roleProfile], [roleProfile])
 
   const navigate = useNavigate()
   const qc = useQueryClient()
@@ -76,6 +76,27 @@ export default function AgentWorkspace() {
     queryFn: () => listApprovals('pending'),
     refetchInterval: 3000,
   })
+
+  const { data: taskSuggestions = [], isFetched: taskSuggestionsFetched } = useQuery({
+    queryKey: ['task-suggestions', roleProfile],
+    queryFn: () => listTaskSuggestions(roleProfile),
+  })
+
+  const demoTasks = useMemo(
+    () => {
+      if (taskSuggestions.length > 0) {
+        return taskSuggestions.map(item => ({
+          title: item.title,
+          description: item.content,
+        }))
+      }
+      if (!taskSuggestionsFetched) {
+        return []
+      }
+      return FALLBACK_TASKS_BY_ROLE[roleProfile]
+    },
+    [roleProfile, taskSuggestions, taskSuggestionsFetched],
+  )
 
   useEffect(() => {
     if (!selectedTaskId && tasks.length > 0) {
@@ -125,8 +146,11 @@ export default function AgentWorkspace() {
 
   useEffect(() => {
     if (!title && !description) {
-      setTitle(demoTasks[0].title)
-      setDescription(demoTasks[0].description)
+      const firstTask = demoTasks[0]
+      if (firstTask) {
+        setTitle(firstTask.title)
+        setDescription(firstTask.description)
+      }
     }
   }, [demoTasks, title, description])
 
@@ -163,9 +187,8 @@ export default function AgentWorkspace() {
                 type="button"
                 onClick={() => {
                   setRoleProfile(role.value)
-                  const firstSuggestion = DEMO_TASKS_BY_ROLE[role.value][0]
-                  setTitle(firstSuggestion.title)
-                  setDescription(firstSuggestion.description)
+                  setTitle('')
+                  setDescription('')
                 }}
                 className={`text-left rounded border px-3 py-2 transition ${
                   roleProfile === role.value

@@ -20,12 +20,16 @@
 
 当前项目已经完成 V1 的一部分核心闭环：
 
-- 前端 Agent Workspace、Run Detail、Prompt Registry 基础页面已实现
+- 前端 Agent Workspace、Knowledge Docs、Run Detail、Prompt Registry 基础页面已实现
 - Agent Workspace 已支持选择 `role_profile`
-- Workspace 右侧已支持 Final Summary Markdown 预览，以及从 ToolCall output 自动抽取 ticker 级结果图表
+- Workspace 任务建议已改为按角色读取 Prompt Registry 里的 `Task Templates`
+- Workspace 右侧已支持 Final Summary Markdown 预览、Knowledge Evidence 展示，以及从 ToolCall output 自动抽取 ticker 级结果图表
 - 后端 Task / Run / Approval / Prompt / Data / Provider API 已实现
 - Agent Run 可以调用 `query_db`、`fetch_market_data`、`retrieve_docs` 等工具，并记录 ToolCall
 - Prompt Version 可以激活，Run 会记录实际使用的版本
+- Prompt Registry 已拆成 `Role Prompts` 和 `Task Templates` 两类对象，支持在 UI 里新增模板、编辑版本、保存并激活新版本
+- Knowledge Docs 已支持内置 Markdown 文档管理、发布重建索引、按角色/知识域检索测试
+- `retrieve_docs` 已优先从内置 `knowledge_chunks` 的 pgvector embedding 索引做向量检索并返回 sources，知识库无命中时再回退 Memex/mock
 - PostgreSQL 存储核心业务对象和 demo price 数据
 - `demo_prices` 已改为启动时从 Yahoo Finance 拉取真实 MSFT/AAPL/GOOGL 日线数据，不再随机生成
 - 写操作工具已接入 ApprovalRequest 机制
@@ -79,6 +83,7 @@ V1 只保留一个 Agent，默认服务 `financial_researcher`，但通过 `Task
   - 任务状态列表
   - 待审批操作卡片
   - 右侧结果预览：Markdown Final Summary + 自动生成的 ticker 图表
+  - 右侧 Knowledge Evidence：显式展示 `retrieve_docs` 的 query、source documents、chunk score、chunk 内容
   - 最新 Run 快捷入口
 
 - **Run Detail**
@@ -86,13 +91,23 @@ V1 只保留一个 Agent，默认服务 `financial_researcher`，但通过 `Task
   - User Prompt
   - System Prompt / Prompt Version
   - Tool Call Timeline
+  - Knowledge Evidence
   - Approval 信息
   - Final Summary
 
 - **Prompt Registry**
-  - Prompt Template 列表
-  - Prompt Version 列表
+  - `Role Prompts` 和 `Task Templates` 两类 Tab
+  - 按角色筛选模板
+  - 新增 Prompt Template
+  - 编辑并保存 Prompt Version
   - 激活/切换当前版本
+  - Workspace 默认任务建议从当前角色的 active `Task Templates` 读取
+
+- **Knowledge Docs**
+  - Markdown 文档列表与编辑器
+  - 按 `role_profile` 和 `knowledge_scope` 管理知识文档
+  - 发布文档后重建检索 chunks
+  - RAG Search Test：直接查看 pgvector 召回 chunk、score、source document
 
 - **Data / Pipeline Catalog**
   - 数据集/表元数据
@@ -123,6 +138,7 @@ V1 只保留一个 Agent，默认服务 `financial_researcher`，但通过 `Task
 - `agent/`: 单 Agent 编排、Agent loop、Run 生命周期推进
 - `tools/`: tool registry、共享审批策略、local/MCP tool adapter
 - `knowledge/`: 统一知识检索入口，V1 先薄封装现有 `retrieve_docs`
+- `knowledge/`: 文档切 chunk、DB-backed 检索打分、统一 `retrieve_knowledge` 入口
 - `prompts/`: role profile 定义、按角色选择 system prompt / active prompt version
 
 ### 核心领域对象
@@ -132,10 +148,12 @@ V1 只保留一个 Agent，默认服务 `financial_researcher`，但通过 `Task
 - `AgentRun`: 某个 Task 的一次执行实例
 - `ToolCall`: 一次工具调用记录
 - `ApprovalRequest`: 一次高风险动作的人审请求
-- `PromptTemplate`: 一类系统提示词模板
+- `PromptTemplate`: 一类可版本化 Prompt 模板，可通过 `prompt_kind` 区分 `role_prompt` 和 `task_template`
 - `PromptVersion`: 某个模板的具体版本
 - `DatasetMetadata`: 数据集元数据
 - `PipelineMetadata`: Pipeline 元数据
+- `KnowledgeDocument`: 内置文档平台中的 Markdown 知识源
+- `KnowledgeChunk`: 发布后生成的检索切片
 
 ### 默认审批策略
 
@@ -159,7 +177,7 @@ PostgreSQL 负责存储产品状态和分析元数据：
 - Dataset / Pipeline 元数据
 - 生成分析结果的元信息
 
-MVP 阶段 PostgreSQL 足够作为主数据库；向量检索和 embedding 可以后续再加。
+MVP 阶段 PostgreSQL + pgvector 足够作为主数据库和向量检索层。当前 V1 已在 `knowledge_chunks.embedding` 存储 1536 维 embedding，并用 cosine distance 做 top-k 检索；默认通过 `api-proxy-embedding` 调用 OpenAI-compatible `text-embedding-3-small` 生成向量，如果 provider 不可用则自动回退到本地 `local_hashing / hashing-1536`。
 
 ## 4. MCP Tool Execution Layer：MCP / Memex / 自定义 Tool
 
@@ -206,14 +224,16 @@ MVP 阶段 PostgreSQL 足够作为主数据库；向量检索和 embedding 可�
 
 ## 5. Knowledge Layer
 
-Knowledge Layer 先做轻量抽象，不急着引入重型向量库或知识图谱。
+Knowledge Layer 先做轻量抽象和内置文档平台，不急着引入重型向量库或知识图谱。
 
 ### V1 范围
 
 - 提供统一知识检索入口，例如 `retrieve_knowledge(query, role_profile, knowledge_scope)`
-- 底层先复用现有文档/SOP 检索能力
-- 返回内容时保留 `role_profile` 和 `knowledge_scope`，方便后续扩展研究知识域和数据工程知识域
-- V1 默认优先服务金融研究者知识检索，数据工程知识先保留接口口子
+- 原始知识先存在 `knowledge_documents`，发布后切成 `knowledge_chunks`
+- 检索时按 `role_profile` 和可选 `knowledge_scope` 过滤，然后用 pgvector cosine distance 对 chunk embedding 做 top-k 排序
+- 返回内容时保留 source document title、chunk index、score、`role_profile`、`knowledge_scope`、`embedding_provider` 和 `embedding_model`
+- V1 默认 seed 两类角色各 2 篇示例文档，方便演示“内置文档平台就是 RAG 信息源”
+- 在 Workspace 和 Run Detail 显式展示 Knowledge Evidence，证明本次 Agent 调用了哪些知识文档
 
 ## 6. Role-based Prompt Layer 和 Agent Workflow
 
@@ -222,11 +242,13 @@ Prompt 管理应该是一等功能，而不是只有硬编码字符串。
 ### Prompt Registry 要求
 
 - 存储 Prompt Template 和 Prompt Version
+- Prompt Template 需要区分 `role_prompt` 和 `task_template`
 - 允许为不同任务类型/阶段选择不同版本
 - 每个模板可以标记一个 active version
 - 每次 AgentRun 要记录实际使用的 Prompt Version
 - 持久化渲染后的 System Prompt、关联上下文引用和最终摘要
 - 同一个 Agent 根据 `Task.role_profile` 路由不同角色的系统提示词
+- 允许每个角色维护自己的可复用 `Task Templates`，减少 Workspace 重复输入长指令
 
 ### Role Profile 策略
 
@@ -323,6 +345,7 @@ V1 阶段单 Agent + Role-based Prompt + 显式阶段就够用：
 - 增加失败诊断和 rollback 建议
 - 把 Agent 编排升级成多阶段 Planner / Executor / Reviewer
 - 从“直接文档检索”升级到真正的 RAG
+- 从本地 hashing embedding 升级到真实 embedding 模型服务，并补文档引用评测
 - 优化 Run 可视化和 artifact 链接
 
 ### V2 验收标准

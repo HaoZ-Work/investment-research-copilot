@@ -1,6 +1,6 @@
 services:
   postgres:
-    image: postgres:16
+    image: pgvector/pgvector:pg16
     restart: unless-stopped
     environment:
       POSTGRES_DB: ${POSTGRES_DB:-copilot}
@@ -28,6 +28,12 @@ services:
       MEMEX_MCP_URL: ${MEMEX_MCP_URL:-}
       LLM_PROVIDERS_FILE: ${LLM_PROVIDERS_FILE:-/providers/providers.local.json}
       LLM_DEFAULT_PROVIDER: ${LLM_DEFAULT_PROVIDER:-api-proxy-google}
+      EMBEDDING_PROVIDER: ${EMBEDDING_PROVIDER:-openai}
+      EMBEDDING_PROVIDER_NAME: ${EMBEDDING_PROVIDER_NAME:-api-proxy-embedding}
+      EMBEDDING_MODEL: ${EMBEDDING_MODEL:-text-embedding-3-small}
+      EMBEDDING_API_KEY: ${EMBEDDING_API_KEY:-}
+      EMBEDDING_BASE_URL: ${EMBEDDING_BASE_URL:-}
+      EMBEDDING_FALLBACK_PROVIDER: ${EMBEDDING_FALLBACK_PROVIDER:-local_hashing}
     volumes:
       - ./backend:/app
       - ${LLM_PROVIDERS_FILE_HOST:-/home/dtdysh/trading-system/tmp/claude-chat-python/providers.local.json}:/providers/providers.local.json:ro

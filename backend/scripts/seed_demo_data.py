@@ -9,11 +9,17 @@ Also inserts the default prompt template + V1 version.
 import asyncio
 import json
 import os
-from datetime import UTC, date, datetime, timedelta
+import sys
+from datetime import UTC, date, datetime
+from pathlib import Path
 from urllib.request import Request, urlopen
 from uuid import uuid4
 
 import asyncpg
+
+sys.path.append(str(Path(__file__).resolve().parents[1]))
+from app.knowledge.service import chunk_markdown, format_vector
+from app.services.embedding_provider import embed_texts, tokenize_text
 
 
 TICKERS = {
@@ -67,6 +73,122 @@ Your job is to help users validate market datasets, inspect schemas, verify fall
 - Do not call `check_github_status` or `check_k8s_status` unless explicitly requested
 - If data is missing or a tool returns an error, explain the observed behavior and likely remediation path
 - Keep responses concrete, reproducible, and engineering-oriented"""
+
+TASK_TEMPLATE_SPECS = [
+    {
+        "name": "MSFT 30D investment research memo",
+        "task_type": "financial_researcher",
+        "prompt_kind": "task_template",
+        "description": "Research memo template for single-name performance and risk review",
+        "content": (
+            "Write a concise Markdown investment memo for MSFT over the past 30 trading days. "
+            "First retrieve relevant research SOPs, then query demo_prices for MSFT close/returns/PnL, "
+            "and end with a final summary covering trend observations, return/PnL interpretation, risks, "
+            "and data caveats. Do not check GitHub, CI, K8s, or deployment status."
+        ),
+    },
+    {
+        "name": "AAPL vs GOOGL 60D relative return review",
+        "task_type": "financial_researcher",
+        "prompt_kind": "task_template",
+        "description": "Pairwise relative performance template for two listed equities",
+        "content": (
+            "Compare AAPL and GOOGL over the past 60 trading days. Use retrieve_docs for research "
+            "methodology context, query demo_prices for both tickers, compare close trends, returns, "
+            "and PnL behavior, and produce a Markdown summary with relative strength, drawdown-style "
+            "observations, and recommended follow-up analysis. Do not inspect platform or deployment status."
+        ),
+    },
+    {
+        "name": "demo_prices freshness and ticker coverage audit",
+        "task_type": "financial_data_engineer",
+        "prompt_kind": "task_template",
+        "description": "Data-quality checklist for freshness, row counts, and ticker coverage",
+        "content": (
+            "Audit whether demo_prices is fresh and analytically trustworthy. Retrieve relevant data "
+            "runbooks, run SQL SELECT checks for max(date), row counts, and ticker coverage across "
+            "MSFT/AAPL/GOOGL, and return a Markdown data-quality summary with findings, caveats, and "
+            "recommended next actions. Do not inspect GitHub, CI, K8s, or deployment status."
+        ),
+    },
+    {
+        "name": "NVDA missing-data fallback verification",
+        "task_type": "financial_data_engineer",
+        "prompt_kind": "task_template",
+        "description": "Fallback-path verification template for tickers absent from demo_prices",
+        "content": (
+            "Verify the missing-data fallback path for NVDA. Query demo_prices for recent NVDA rows first; "
+            "if no rows are returned, use fetch_market_data to pull recent real market prices, inspect the "
+            "returned row schema, and summarize how the fallback behaved and what controlled pipeline change "
+            "you would propose after approval."
+        ),
+    },
+]
+
+KNOWLEDGE_DOCUMENT_SPECS = [
+    {
+        "title": "Single-Name 30D Investment Memo SOP",
+        "role_profile": "financial_researcher",
+        "knowledge_scope": "research_methodology",
+        "tags": ["single-name", "memo", "returns"],
+        "content_md": """# Single-Name 30D Investment Memo SOP
+
+For a 30 trading day single-name memo, structure the output in four sections:
+
+- **Performance Snapshot**: start/end close, cumulative return, and key inflection dates.
+- **PnL Interpretation**: explain whether PnL drift follows price action and call out any scale assumptions.
+- **Risk Notes**: mention drawdown-like behavior, regime shifts, and event windows that need further review.
+- **Data Caveats**: state whether the data came from `demo_prices` or `fetch_market_data`, and mention if the sample window is short.
+
+Use one concise conclusion paragraph and avoid platform health discussion unless the user explicitly asks for infrastructure diagnostics.""",
+    },
+    {
+        "title": "Relative Return Comparison Checklist",
+        "role_profile": "financial_researcher",
+        "knowledge_scope": "market_metrics",
+        "tags": ["relative-performance", "comparison", "equities"],
+        "content_md": """# Relative Return Comparison Checklist
+
+When comparing two equities over the same window, evaluate:
+
+- cumulative return ranking and start/end close levels;
+- trend persistence versus short reversals;
+- whether one ticker has visibly larger PnL swings under the same notional convention;
+- caveats from non-synchronized missing rows or fallback data.
+
+The summary should name the stronger ticker, explain why, and suggest one next-step analysis such as volatility, event attribution, or longer horizon review.""",
+    },
+    {
+        "title": "demo_prices Data Dictionary",
+        "role_profile": "financial_data_engineer",
+        "knowledge_scope": "data_dictionary",
+        "tags": ["schema", "demo_prices", "market-data"],
+        "content_md": """# demo_prices Data Dictionary
+
+`demo_prices` stores daily market bars used by the copilot demo.
+
+- `date`: trading date.
+- `ticker`: uppercase stock ticker.
+- `close`: daily close price from Yahoo Finance ingestion.
+- `returns`: day-over-day close return derived from adjacent real close values.
+- `pnl`: cumulative PnL proxy in USD under a fixed 100-share notional assumption.
+
+Expected checks include row counts by ticker, max(date) freshness, duplicate primary keys, and whether a requested ticker is absent from local storage.""",
+    },
+    {
+        "title": "Missing Ticker Fallback Runbook",
+        "role_profile": "financial_data_engineer",
+        "knowledge_scope": "data_quality_runbook",
+        "tags": ["fallback", "freshness", "yahoo-finance"],
+        "content_md": """# Missing Ticker Fallback Runbook
+
+If a ticker is absent from `demo_prices`, first confirm with a `SELECT COUNT(*)` query for that ticker.
+
+If zero rows are returned, call `fetch_market_data` to inspect recent Yahoo Finance rows and verify the payload contains `date`, `ticker`, `close`, `returns`, and `pnl`.
+
+In the final diagnosis, clearly separate observed fallback behavior from any recommended write-path remediation. Do not propose direct table mutation unless the user asks for an approved pipeline change.""",
+    },
+]
 
 
 def fetch_real_price_rows(
@@ -157,110 +279,171 @@ async def main():
     )
     print(f"  ✓ Inserted {len(rows)} price rows")
 
-    # Seed prompt template + version
+    # Seed prompt templates + versions
     print("Seeding prompt templates...")
-    template_id = str(uuid4())
-    await conn.execute(
-        """
-        INSERT INTO prompt_templates (id, name, task_type, description)
-        VALUES ($1, $2, $3, $4)
-        ON CONFLICT (name) DO NOTHING
-        """,
-        template_id,
-        "investment_research_v1",
-        "financial_researcher",
-        "Default agent prompt for investment research and data analysis tasks",
+    await upsert_prompt_seed(
+        conn=conn,
+        name="investment_research_v1",
+        task_type="financial_researcher",
+        prompt_kind="role_prompt",
+        description="Default system prompt for investment research workflows",
+        content=DEFAULT_PROMPT_CONTENT,
     )
-    await conn.execute(
-        """
-        UPDATE prompt_templates
-        SET task_type = $2
-        WHERE name = $1
-        """,
-        "investment_research_v1",
-        "financial_researcher",
-    )
+    print("  ✓ Role prompt 'investment_research_v1' seeded (version 1, active)")
 
-    # Check if template was actually inserted (might have been skipped due to conflict)
-    existing = await conn.fetchrow(
-        "SELECT id FROM prompt_templates WHERE name = $1", "investment_research_v1"
+    await upsert_prompt_seed(
+        conn=conn,
+        name="financial_data_engineering_v1",
+        task_type="financial_data_engineer",
+        prompt_kind="role_prompt",
+        description="Default system prompt for data quality and fallback validation workflows",
+        content=DATA_ENGINEER_PROMPT_CONTENT,
     )
-    template_id = str(existing["id"])
+    print("  ✓ Role prompt 'financial_data_engineering_v1' seeded (version 1, active)")
 
-    version_id = str(uuid4())
-    await conn.execute(
-        """
-        INSERT INTO prompt_versions (id, template_id, version, content, is_active)
-        VALUES ($1, $2, 1, $3, TRUE)
-        ON CONFLICT (template_id, version) DO NOTHING
-        """,
-        version_id,
-        template_id,
-        DEFAULT_PROMPT_CONTENT,
-    )
-    await conn.execute(
-        """
-        UPDATE prompt_versions
-        SET content = $2, is_active = TRUE
-        WHERE template_id = $1 AND version = 1
-        """,
-        template_id,
-        DEFAULT_PROMPT_CONTENT,
-    )
-    print("  ✓ Prompt template 'investment_research_v1' seeded (version 1, active)")
+    for task_template in TASK_TEMPLATE_SPECS:
+        await upsert_prompt_seed(conn=conn, **task_template)
+        print(f"  ✓ Task template '{task_template['name']}' seeded (version 1, active)")
 
-    engineer_template_id = str(uuid4())
-    await conn.execute(
-        """
-        INSERT INTO prompt_templates (id, name, task_type, description)
-        VALUES ($1, $2, $3, $4)
-        ON CONFLICT (name) DO NOTHING
-        """,
-        engineer_template_id,
-        "financial_data_engineering_v1",
-        "financial_data_engineer",
-        "Default agent prompt for market data quality and fallback validation tasks",
-    )
-    await conn.execute(
-        """
-        UPDATE prompt_templates
-        SET task_type = $2
-        WHERE name = $1
-        """,
-        "financial_data_engineering_v1",
-        "financial_data_engineer",
-    )
-
-    engineer_template = await conn.fetchrow(
-        "SELECT id FROM prompt_templates WHERE name = $1",
-        "financial_data_engineering_v1",
-    )
-    engineer_template_id = str(engineer_template["id"])
-
-    engineer_version_id = str(uuid4())
-    await conn.execute(
-        """
-        INSERT INTO prompt_versions (id, template_id, version, content, is_active)
-        VALUES ($1, $2, 1, $3, TRUE)
-        ON CONFLICT (template_id, version) DO NOTHING
-        """,
-        engineer_version_id,
-        engineer_template_id,
-        DATA_ENGINEER_PROMPT_CONTENT,
-    )
-    await conn.execute(
-        """
-        UPDATE prompt_versions
-        SET content = $2, is_active = TRUE
-        WHERE template_id = $1 AND version = 1
-        """,
-        engineer_template_id,
-        DATA_ENGINEER_PROMPT_CONTENT,
-    )
-    print("  ✓ Prompt template 'financial_data_engineering_v1' seeded (version 1, active)")
+    print("Seeding knowledge documents...")
+    for knowledge_doc in KNOWLEDGE_DOCUMENT_SPECS:
+        chunk_count = await upsert_knowledge_document(conn=conn, **knowledge_doc)
+        print(f"  ✓ Knowledge doc '{knowledge_doc['title']}' seeded ({chunk_count} chunks)")
 
     await conn.close()
     print("Seeding complete.")
+
+
+async def upsert_prompt_seed(
+    conn: asyncpg.Connection,
+    name: str,
+    task_type: str,
+    prompt_kind: str,
+    description: str,
+    content: str,
+) -> None:
+    seed_template_id = str(uuid4())
+    await conn.execute(
+        """
+        INSERT INTO prompt_templates (id, name, task_type, prompt_kind, description)
+        VALUES ($1, $2, $3, $4, $5)
+        ON CONFLICT (name) DO NOTHING
+        """,
+        seed_template_id,
+        name,
+        task_type,
+        prompt_kind,
+        description,
+    )
+    await conn.execute(
+        """
+        UPDATE prompt_templates
+        SET task_type = $2, prompt_kind = $3, description = $4
+        WHERE name = $1
+        """,
+        name,
+        task_type,
+        prompt_kind,
+        description,
+    )
+
+    existing = await conn.fetchrow("SELECT id FROM prompt_templates WHERE name = $1", name)
+    template_id = str(existing["id"])
+
+    seed_version_id = str(uuid4())
+    await conn.execute(
+        """
+        INSERT INTO prompt_versions (id, template_id, version, content, is_active)
+        VALUES ($1, $2, 1, $3, TRUE)
+        ON CONFLICT (template_id, version) DO NOTHING
+        """,
+        seed_version_id,
+        template_id,
+        content,
+    )
+    await conn.execute(
+        """
+        UPDATE prompt_versions
+        SET content = $2, is_active = TRUE
+        WHERE template_id = $1 AND version = 1
+        """,
+        template_id,
+        content,
+    )
+
+
+async def upsert_knowledge_document(
+    conn: asyncpg.Connection,
+    title: str,
+    role_profile: str,
+    knowledge_scope: str,
+    tags: list[str],
+    content_md: str,
+) -> int:
+    doc_id = await conn.fetchval(
+        """
+        INSERT INTO knowledge_documents (
+            id, title, content_md, role_profile, knowledge_scope,
+            tags, status, created_at, updated_at, indexed_at
+        )
+        VALUES ($1, $2, $3, $4, $5, $6::jsonb, 'published', NOW(), NOW(), NOW())
+        ON CONFLICT (title) DO UPDATE
+        SET content_md = EXCLUDED.content_md,
+            role_profile = EXCLUDED.role_profile,
+            knowledge_scope = EXCLUDED.knowledge_scope,
+            tags = EXCLUDED.tags,
+            status = 'published',
+            updated_at = NOW(),
+            indexed_at = NOW()
+        RETURNING id
+        """,
+        str(uuid4()),
+        title,
+        content_md,
+        role_profile,
+        knowledge_scope,
+        json.dumps(tags),
+    )
+
+    await conn.execute("DELETE FROM knowledge_chunks WHERE document_id = $1", doc_id)
+    chunks = chunk_markdown(content_md)
+    embedding_batch = embed_texts([
+        f"{title}\n{chunk_text}"
+        for chunk_text in chunks
+    ])
+    chunk_rows = [
+        (
+            str(uuid4()),
+            doc_id,
+            role_profile,
+            knowledge_scope,
+            chunk_index,
+            chunk_text,
+            " ".join(tokenize_text(f"{title}\n{chunk_text}")),
+            format_vector(embedding_batch.vectors[chunk_index]),
+            embedding_batch.provider,
+            embedding_batch.model,
+            embedding_batch.dim,
+        )
+        for chunk_index, chunk_text in enumerate(chunks)
+    ]
+    if chunk_rows:
+        await conn.executemany(
+            """
+            INSERT INTO knowledge_chunks (
+                id, document_id, role_profile, knowledge_scope,
+                chunk_index, chunk_text, token_text, embedding,
+                embedding_provider, embedding_model, embedding_dim,
+                created_at
+            )
+            VALUES (
+                $1, $2, $3, $4, $5, $6, $7, CAST($8 AS vector),
+                $9, $10, $11, NOW()
+            )
+            """,
+            chunk_rows,
+        )
+    return len(chunk_rows)
 
 
 if __name__ == "__main__":

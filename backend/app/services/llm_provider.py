@@ -1,6 +1,7 @@
 """
-LLM provider registry — reuses the ProviderConfig logic from claude-chat-python.
-Reads providers.local.json, exposes the active provider, and wraps litellm.completion.
+LLM provider registry — reuses the ProviderConfig logic from
+claude-chat-python. Reads providers.local.json, exposes the active
+provider, and wraps litellm.completion.
 """
 
 import json
@@ -10,17 +11,90 @@ from typing import Any
 
 from app.core.config import settings
 
-# Tool definitions in OpenAI format (litellm normalises to each provider's native format)
+# Tool definitions in OpenAI format
+# (litellm normalises to each provider's native format)
 TOOLS: list[dict] = [
     {
         "type": "function",
         "function": {
             "name": "retrieve_docs",
-            "description": "Retrieve relevant SOPs, research procedures, or documentation from the knowledge base.",
+            "description": (
+                "Retrieve relevant SOPs, research docs, schema notes, "
+                "or runbooks from the built-in knowledge base."
+            ),
             "parameters": {
                 "type": "object",
-                "properties": {"query": {"type": "string", "description": "Search query"}},
+                "properties": {
+                    "query": {
+                        "type": "string",
+                        "description": "Search query",
+                    },
+                    "knowledge_scope": {
+                        "type": "string",
+                        "description": (
+                            "Optional knowledge scope, e.g. "
+                            "research_methodology or data_quality_runbook"
+                        ),
+                    },
+                    "top_k": {
+                        "type": "integer",
+                        "description": (
+                            "Maximum number of document chunks to retrieve"
+                        ),
+                        "default": 5,
+                    },
+                },
                 "required": ["query"],
+            },
+        },
+    },
+    # --- DB: exploration ---
+    {
+        "type": "function",
+        "function": {
+            "name": "list_tables",
+            "description": "List all tables in the database.",
+            "parameters": {
+                "type": "object",
+                "properties": {},
+                "required": [],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "describe_table",
+            "description": (
+                "Describe a database table: column names, types, "
+                "row count, and up to 3 sample rows."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "table_name": {
+                        "type": "string",
+                        "description": (
+                            "Table name (alphanumeric and underscores only)"
+                        ),
+                    },
+                },
+                "required": ["table_name"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "list_tickers",
+            "description": (
+                "List all stock tickers available in the demo_prices "
+                "table with their date ranges and record counts."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {},
+                "required": [],
             },
         },
     },
@@ -28,23 +102,250 @@ TOOLS: list[dict] = [
         "type": "function",
         "function": {
             "name": "query_db",
-            "description": "Execute a read-only SQL SELECT query against the demo_prices table. Columns: date, ticker, close, returns, pnl.",
+            "description": (
+                "Execute a read-only SQL SELECT query. Returns at most "
+                "100 rows. Available tables: demo_prices (date, ticker, "
+                "close, returns, pnl), tasks, agent_runs, tool_calls, "
+                "approval_requests, prompt_templates, prompt_versions."
+            ),
             "parameters": {
                 "type": "object",
-                "properties": {"sql": {"type": "string", "description": "SQL SELECT statement"}},
+                "properties": {
+                    "sql": {
+                        "type": "string",
+                        "description": "SQL SELECT statement",
+                    },
+                },
                 "required": ["sql"],
+            },
+        },
+    },
+    # --- DB: analysis ---
+    {
+        "type": "function",
+        "function": {
+            "name": "get_price_stats",
+            "description": (
+                "Statistical summary for a stock ticker over the last N "
+                "trading days: avg return, volatility, max drawdown, "
+                "total PnL, price change %."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "ticker": {
+                        "type": "string",
+                        "description": "Stock ticker symbol, e.g. MSFT",
+                    },
+                    "days": {
+                        "type": "integer",
+                        "description": (
+                            "Number of recent trading days to analyse "
+                            "(default 30, max 365)"
+                        ),
+                    },
+                },
+                "required": ["ticker"],
             },
         },
     },
     {
         "type": "function",
         "function": {
-            "name": "fetch_market_data",
-            "description": "Fetch recent daily market data from Yahoo Finance for a ticker when local database rows are missing. Returns date, ticker, close, returns, pnl, and source metadata.",
+            "name": "check_data_freshness",
+            "description": (
+                "Check how up-to-date a table's data is: latest record "
+                "date, days since last update, fresh/stale status. "
+                "Use for data pipeline monitoring."
+            ),
             "parameters": {
                 "type": "object",
                 "properties": {
-                    "ticker": {"type": "string", "description": "Ticker symbol, e.g. NVDA"},
+                    "table_name": {
+                        "type": "string",
+                        "description": "Table name to check, e.g. demo_prices",
+                    },
+                },
+                "required": ["table_name"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "get_missing_dates",
+            "description": (
+                "Detect missing trading days (weekday gaps) for a ticker "
+                "in a date range. Returns missing dates list and coverage "
+                "percentage. Use before data backfill operations."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "ticker": {
+                        "type": "string",
+                        "description": "Stock ticker symbol",
+                    },
+                    "start_date": {
+                        "type": "string",
+                        "description": "Start date in ISO format YYYY-MM-DD",
+                    },
+                    "end_date": {
+                        "type": "string",
+                        "description": "End date in ISO format YYYY-MM-DD",
+                    },
+                },
+                "required": ["ticker", "start_date", "end_date"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "detect_price_anomalies",
+            "description": (
+                "Find days where the daily return deviates more than "
+                "z_threshold standard deviations from the mean. "
+                "Use for data quality checks."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "ticker": {
+                        "type": "string",
+                        "description": "Stock ticker symbol",
+                    },
+                    "days": {
+                        "type": "integer",
+                        "description": (
+                            "Number of recent trading days to analyse "
+                            "(default 90)"
+                        ),
+                    },
+                    "z_threshold": {
+                        "type": "number",
+                        "description": (
+                            "Z-score threshold for anomaly detection "
+                            "(default 2.0)"
+                        ),
+                    },
+                },
+                "required": ["ticker"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "compare_tickers",
+            "description": (
+                "Compare up to 5 tickers: returns a Pearson correlation "
+                "matrix and per-ticker stats (avg return, volatility, "
+                "max drawdown)."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "tickers": {
+                        "type": "array",
+                        "items": {"type": "string"},
+                        "description": (
+                            "List of ticker symbols to compare (max 5)"
+                        ),
+                    },
+                    "days": {
+                        "type": "integer",
+                        "description": (
+                            "Number of recent trading days (default 30)"
+                        ),
+                    },
+                },
+                "required": ["tickers"],
+            },
+        },
+    },
+    # --- DB: write (require human approval) ---
+    {
+        "type": "function",
+        "function": {
+            "name": "insert_price_data",
+            "description": (
+                "Insert a price record into demo_prices. "
+                "REQUIRES HUMAN APPROVAL before execution."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "ticker": {
+                        "type": "string",
+                        "description": "Stock ticker symbol",
+                    },
+                    "date": {
+                        "type": "string",
+                        "description": "Trading date in ISO format YYYY-MM-DD",
+                    },
+                    "close": {
+                        "type": "number",
+                        "description": "Closing price",
+                    },
+                    "returns": {
+                        "type": "number",
+                        "description": "Daily return (default 0.0)",
+                    },
+                    "pnl": {
+                        "type": "number",
+                        "description": "Cumulative PnL (default 0.0)",
+                    },
+                },
+                "required": ["ticker", "date", "close"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "delete_prices",
+            "description": (
+                "Delete price records for a ticker from demo_prices, "
+                "optionally only before a given date. "
+                "REQUIRES HUMAN APPROVAL before execution."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "ticker": {
+                        "type": "string",
+                        "description": "Stock ticker symbol",
+                    },
+                    "before_date": {
+                        "type": "string",
+                        "description": (
+                            "Optional ISO date; delete only records "
+                            "before this date"
+                        ),
+                    },
+                },
+                "required": ["ticker"],
+            },
+        },
+    },
+    # --- External / platform ---
+    {
+        "type": "function",
+        "function": {
+            "name": "fetch_market_data",
+            "description": (
+                "Fetch recent daily market data from Yahoo Finance for a "
+                "ticker when local database rows are missing. Returns "
+                "date, ticker, close, returns, pnl, and source metadata."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "ticker": {
+                        "type": "string",
+                        "description": "Ticker symbol, e.g. NVDA",
+                    },
                     "days": {
                         "type": "integer",
                         "description": "Number of recent trading days to return",
@@ -59,10 +360,20 @@ TOOLS: list[dict] = [
         "type": "function",
         "function": {
             "name": "check_github_status",
-            "description": "Check GitHub repository CI/CD status and open pull requests.",
+            "description": (
+                "Check GitHub repository CI/CD status and open pull "
+                "requests."
+            ),
             "parameters": {
                 "type": "object",
-                "properties": {"repo": {"type": "string", "description": "owner/repo format, e.g. HaoZ-Work/memex"}},
+                "properties": {
+                    "repo": {
+                        "type": "string",
+                        "description": (
+                            "owner/repo format, e.g. HaoZ-Work/memex"
+                        ),
+                    },
+                },
                 "required": ["repo"],
             },
         },
@@ -71,10 +382,18 @@ TOOLS: list[dict] = [
         "type": "function",
         "function": {
             "name": "check_k8s_status",
-            "description": "Check Kubernetes workload health and pod status for a given namespace.",
+            "description": (
+                "Check Kubernetes workload health and pod status for a "
+                "given namespace."
+            ),
             "parameters": {
                 "type": "object",
-                "properties": {"namespace": {"type": "string", "description": "Kubernetes namespace"}},
+                "properties": {
+                    "namespace": {
+                        "type": "string",
+                        "description": "Kubernetes namespace",
+                    },
+                },
                 "required": ["namespace"],
             },
         },
@@ -83,7 +402,10 @@ TOOLS: list[dict] = [
         "type": "function",
         "function": {
             "name": "write_code",
-            "description": "Write or update a code file. REQUIRES HUMAN APPROVAL before execution.",
+            "description": (
+                "Write or update a code file. "
+                "REQUIRES HUMAN APPROVAL before execution."
+            ),
             "parameters": {
                 "type": "object",
                 "properties": {
@@ -98,7 +420,10 @@ TOOLS: list[dict] = [
         "type": "function",
         "function": {
             "name": "create_pr",
-            "description": "Create a GitHub pull request. REQUIRES HUMAN APPROVAL before execution.",
+            "description": (
+                "Create a GitHub pull request. "
+                "REQUIRES HUMAN APPROVAL before execution."
+            ),
             "parameters": {
                 "type": "object",
                 "properties": {
@@ -114,7 +439,10 @@ TOOLS: list[dict] = [
         "type": "function",
         "function": {
             "name": "trigger_deploy",
-            "description": "Trigger an Argo CD application sync / deployment. REQUIRES HUMAN APPROVAL before execution.",
+            "description": (
+                "Trigger an Argo CD application sync / deployment. "
+                "REQUIRES HUMAN APPROVAL before execution."
+            ),
             "parameters": {
                 "type": "object",
                 "properties": {
@@ -150,7 +478,9 @@ class ProviderConfig:
             "google-generative-ai": "gemini",
         }.get(self.api)
         if not prefix:
-            raise RuntimeError(f"Unsupported provider api type: {self.api}")
+            raise RuntimeError(
+                f"Unsupported provider api type: {self.api}"
+            )
         return f"{prefix}/{self.model}"
 
 
@@ -212,22 +542,41 @@ def get_active() -> ProviderConfig:
     return _registry[_active_name]
 
 
+def get_provider(name: str) -> ProviderConfig:
+    _ensure_loaded()
+    if name not in _registry:
+        available = list(_registry.keys())
+        raise ValueError(
+            f"Unknown provider '{name}'. Available: {available}"
+        )
+    return _registry[name]
+
+
 def set_active(name: str) -> ProviderConfig:
     global _active_name
     _ensure_loaded()
     if name not in _registry:
         available = list(_registry.keys())
-        raise ValueError(f"Unknown provider '{name}'. Available: {available}")
+        raise ValueError(
+            f"Unknown provider '{name}'. Available: {available}"
+        )
     _active_name = name
     return _registry[_active_name]
 
 
-def call_llm(messages: list[dict], system_prompt: str, max_tokens: int = 4096) -> Any:
-    """Call the active provider via litellm. Returns the litellm response object."""
+def call_llm(
+    messages: list[dict],
+    system_prompt: str,
+    max_tokens: int = 4096,
+) -> Any:
+    """Call the active provider via litellm."""
     from litellm import completion
 
     provider = get_active()
-    full_messages = [{"role": "system", "content": system_prompt}, *messages]
+    full_messages = [
+        {"role": "system", "content": system_prompt},
+        *messages,
+    ]
 
     return completion(
         model=provider.litellm_model,

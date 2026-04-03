@@ -1,4 +1,5 @@
 import type { AgentRun, DemoPrice, ToolCall } from '../types'
+import KnowledgeEvidence from './KnowledgeEvidence'
 import MarkdownRenderer from './MarkdownRenderer'
 import PriceChart from './PriceChart'
 import StatusBadge from './StatusBadge'
@@ -91,6 +92,8 @@ export default function TaskResultPanel({ run, toolCalls, onOpenRun }: Props) {
           </p>
         </div>
       ) : null}
+
+      <KnowledgeEvidence toolCalls={toolCalls} />
 
       {chartPayload.map(chart => (
         <div key={chart.ticker}>

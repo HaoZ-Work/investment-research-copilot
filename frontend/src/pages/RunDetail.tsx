@@ -1,6 +1,8 @@
 import { useParams } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
 import { getRun, getRunToolCalls, getTask, listApprovals } from '../api/client'
+import KnowledgeEvidence from '../components/KnowledgeEvidence'
+import MarkdownRenderer from '../components/MarkdownRenderer'
 import StatusBadge from '../components/StatusBadge'
 import ToolTimeline from '../components/ToolTimeline'
 import ApprovalCard from '../components/ApprovalCard'
@@ -124,12 +126,14 @@ export default function RunDetail() {
         </div>
       </div>
 
+      <KnowledgeEvidence toolCalls={toolCalls} />
+
       {/* Final summary */}
       {run.final_summary && (
         <div className="bg-gray-900 rounded-lg border border-green-800">
           <h2 className="text-white font-semibold p-4 border-b border-green-800 text-sm">Final Summary</h2>
-          <div className="p-4 text-gray-200 text-sm whitespace-pre-wrap leading-relaxed">
-            {run.final_summary}
+          <div className="p-4">
+            <MarkdownRenderer content={run.final_summary} />
           </div>
         </div>
       )}

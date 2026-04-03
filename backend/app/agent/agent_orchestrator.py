@@ -5,8 +5,11 @@ Flow:
 1. Load task + resolve role-based system prompt
 2. Call LLM with shared tool definitions
 3. Execute read tools directly, route write tools to ApprovalRequest
-4. Continue until the model stops or iteration limit is reached
-5. Persist final summary and terminal run/task status
+4. When write tools are blocked, pause until human reviews
+5. After all approvals are decided, inject a human-review summary message
+   so the LLM knows the outcome and can continue correctly
+6. Continue until the model stops or iteration limit is reached
+7. Persist final summary and terminal run/task status
 """
 
 import asyncio
@@ -14,6 +17,8 @@ import json
 import logging
 from datetime import datetime
 from uuid import UUID
+
+from sqlmodel import select  # noqa: F401 — kept for future use
 
 from app.db.database import AsyncSessionLocal
 from app.models.agent_run import AgentRun, ApprovalRequest, ToolCall
@@ -23,6 +28,8 @@ from app.services import llm_provider
 from app.tools.mcp_client import REQUIRES_APPROVAL, WriteToolError, call_tool
 
 logger = logging.getLogger(__name__)
+
+_MAX_ITERATIONS = 20
 
 
 class AgentOrchestrator:
@@ -58,13 +65,41 @@ class AgentOrchestrator:
     ) -> None:
         messages: list[dict] = [{"role": "user", "content": user_message}]
 
-        for _ in range(10):
+        # Track approval IDs created in the last blocked batch so we can
+        # inject a human-review summary when the run resumes.
+        pending_approval_ids: list[UUID] = []
+        was_awaiting = False
+
+        for _ in range(_MAX_ITERATIONS):
+            # ----------------------------------------------------------------
+            # Check run status before every iteration
+            # ----------------------------------------------------------------
             async with AsyncSessionLocal() as session:
                 run = await session.get(AgentRun, UUID(run_id))
-                if run and run.status == "awaiting_approval":
+                if not run:
+                    return
+                if run.status == "awaiting_approval":
+                    was_awaiting = True
                     await asyncio.sleep(3)
                     continue
 
+            # ----------------------------------------------------------------
+            # Just transitioned out of awaiting_approval — inject decisions
+            # ----------------------------------------------------------------
+            if was_awaiting and pending_approval_ids:
+                summary_msg = await self._build_approval_summary(
+                    pending_approval_ids
+                )
+                if summary_msg:
+                    messages.append(
+                        {"role": "user", "content": summary_msg}
+                    )
+                was_awaiting = False
+                pending_approval_ids = []
+
+            # ----------------------------------------------------------------
+            # LLM call
+            # ----------------------------------------------------------------
             try:
                 response = await asyncio.to_thread(
                     llm_provider.call_llm,
@@ -86,7 +121,9 @@ class AgentOrchestrator:
 
             if is_gemini and tool_calls_raw:
                 if assistant_content.strip():
-                    messages.append({"role": "assistant", "content": assistant_content})
+                    messages.append(
+                        {"role": "assistant", "content": assistant_content}
+                    )
             else:
                 assistant_msg: dict = {
                     "role": "assistant",
@@ -110,12 +147,17 @@ class AgentOrchestrator:
                 summary = msg.content or ""
                 if isinstance(summary, list):
                     summary = " ".join(
-                        part.get("text", "") if isinstance(part, dict) else str(part)
+                        part.get("text", "")
+                        if isinstance(part, dict)
+                        else str(part)
                         for part in summary
                     )
                 await self._complete_run(run_id, summary.strip())
                 return
 
+            # ----------------------------------------------------------------
+            # Execute tool calls
+            # ----------------------------------------------------------------
             tool_results = []
             approval_needed = False
 
@@ -128,47 +170,56 @@ class AgentOrchestrator:
 
                 needs_approval = tool_name in REQUIRES_APPROVAL
                 tool_record = await self._record_tool_call(
-                    run_id,
-                    tool_name,
-                    tool_input,
-                    needs_approval,
+                    run_id, tool_name, tool_input, needs_approval
                 )
 
                 if needs_approval:
-                    await self._create_approval(run_id, tool_record, tool_name, tool_input)
+                    approval_id = await self._create_approval(
+                        run_id, tool_record, tool_name, tool_input
+                    )
+                    pending_approval_ids.append(approval_id)
                     approval_needed = True
                     result_content = json.dumps({
                         "status": "blocked",
-                        "message": f"'{tool_name}' requires human approval.",
+                        "message": (
+                            f"'{tool_name}' requires human approval. "
+                            "You will be notified of the decision."
+                        ),
                     })
                     await self._finish_tool_call(tool_record, "blocked", None)
                 else:
                     tc_status = "completed"
+                    output = None
                     try:
                         output = await call_tool(tool_name, tool_input)
                         output = json.loads(json.dumps(output, default=str))
                         result_content = json.dumps(output)
                     except WriteToolError as wte:
-                        await self._create_approval(
+                        approval_id = await self._create_approval(
                             run_id,
                             tool_record,
                             wte.action_type,
                             wte.payload,
                         )
+                        pending_approval_ids.append(approval_id)
                         approval_needed = True
                         result_content = json.dumps({
                             "status": "blocked",
-                            "message": f"Approval required for {wte.action_type}",
+                            "message": (
+                                f"Approval required for {wte.action_type}. "
+                                "You will be notified of the decision."
+                            ),
                         })
                         tc_status = "blocked"
-                        output = None
                     except Exception as exc:
                         output = {"error": str(exc)}
                         result_content = json.dumps(output)
                         tc_status = "failed"
 
                     try:
-                        await self._finish_tool_call(tool_record, tc_status, output)
+                        await self._finish_tool_call(
+                            tool_record, tc_status, output
+                        )
                     except Exception:
                         pass
 
@@ -184,17 +235,56 @@ class AgentOrchestrator:
 
             if is_gemini:
                 parts = "\n\n".join(
-                    f"Tool `{tool_result.get('name', 'tool')}` returned:\n{tool_result['content']}"
-                    for tool_result in tool_results
+                    f"Tool `{r.get('name', 'tool')}` returned:\n{r['content']}"
+                    for r in tool_results
                 )
                 messages.append({"role": "user", "content": parts})
             else:
                 messages.extend(tool_results)
 
-        await self._complete_run(run_id, "Agent reached maximum iteration limit.")
+        await self._complete_run(
+            run_id, "Agent reached maximum iteration limit."
+        )
+
+    # ----------------------------------------------------------------
+    # Approval summary injection
+    # ----------------------------------------------------------------
+
+    async def _build_approval_summary(
+        self, approval_ids: list[UUID]
+    ) -> str:
+        """Build a user message summarising human approval decisions."""
+        lines: list[str] = [
+            "Human review is complete. Here are the decisions:"
+        ]
+        async with AsyncSessionLocal() as session:
+            for aid in approval_ids:
+                req = await session.get(ApprovalRequest, aid)
+                if req is None:
+                    continue
+                verb = (
+                    "APPROVED" if req.status == "approved" else "REJECTED"
+                )
+                payload_str = json.dumps(req.payload, default=str)
+                lines.append(f"- {req.action_type} {payload_str}: {verb}")
+
+        lines.append(
+            "For APPROVED operations: report the intended outcome to the "
+            "user and summarise the task. "
+            "For REJECTED operations: acknowledge and do not retry."
+        )
+        return "\n".join(lines)
+
+    # ----------------------------------------------------------------
+    # DB helpers
+    # ----------------------------------------------------------------
 
     async def _record_tool_call(
-        self, run_id: str, tool_name: str, tool_input: dict, requires_approval: bool
+        self,
+        run_id: str,
+        tool_name: str,
+        tool_input: dict,
+        requires_approval: bool,
     ) -> ToolCall:
         async with AsyncSessionLocal() as session:
             tool_call = ToolCall(
@@ -209,7 +299,9 @@ class AgentOrchestrator:
             await session.refresh(tool_call)
             return tool_call
 
-    async def _finish_tool_call(self, tool_call: ToolCall, status: str, output) -> None:
+    async def _finish_tool_call(
+        self, tool_call: ToolCall, status: str, output: object
+    ) -> None:
         if output is not None:
             output = json.loads(json.dumps(output, default=str))
         async with AsyncSessionLocal() as session:
@@ -222,8 +314,13 @@ class AgentOrchestrator:
                 await session.commit()
 
     async def _create_approval(
-        self, run_id: str, tool_call: ToolCall, action_type: str, payload: dict
-    ) -> None:
+        self,
+        run_id: str,
+        tool_call: ToolCall,
+        action_type: str,
+        payload: dict,
+    ) -> UUID:
+        """Create an ApprovalRequest and return its UUID."""
         async with AsyncSessionLocal() as session:
             request = ApprovalRequest(
                 run_id=UUID(run_id),
@@ -234,6 +331,8 @@ class AgentOrchestrator:
             )
             session.add(request)
             await session.commit()
+            await session.refresh(request)
+            return request.id
 
     async def _set_status(self, run_id: str, status: str) -> None:
         async with AsyncSessionLocal() as session:

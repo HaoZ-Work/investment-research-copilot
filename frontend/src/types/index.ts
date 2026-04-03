@@ -1,4 +1,5 @@
 export type RoleProfile = 'financial_researcher' | 'financial_data_engineer'
+export type PromptKind = 'role_prompt' | 'task_template'
 
 export interface Task {
   id: string
@@ -48,6 +49,7 @@ export interface PromptTemplate {
   id: string
   name: string
   task_type: string
+  prompt_kind: PromptKind
   description: string | null
   created_at: string
 }
@@ -67,4 +69,48 @@ export interface DemoPrice {
   close: number
   returns: number
   pnl: number
+}
+
+export interface KnowledgeDocument {
+  id: string
+  title: string
+  content_md: string
+  role_profile: RoleProfile
+  knowledge_scope: string
+  tags: string[]
+  status: 'draft' | 'published'
+  created_at: string
+  updated_at: string
+  indexed_at: string | null
+}
+
+export interface KnowledgeSearchHit {
+  document_id: string
+  document_title: string
+  role_profile: RoleProfile
+  knowledge_scope: string
+  chunk_index: number
+  chunk_text: string
+  score: number
+  embedding_provider: string
+  embedding_model: string
+}
+
+export interface KnowledgeSearchResponse {
+  query: string
+  role_profile: RoleProfile
+  knowledge_scope: string | null
+  embedding_provider: string
+  embedding_model: string
+  hits: KnowledgeSearchHit[]
+}
+
+export interface PromptSuggestion {
+  template_id: string
+  role_profile: RoleProfile
+  title: string
+  description: string | null
+  content: string
+  version_id: string
+  version: number
 }

@@ -3,6 +3,7 @@ import ReactDOM from 'react-dom/client'
 import { QueryClient, QueryClientProvider, useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { BrowserRouter, Routes, Route, NavLink } from 'react-router-dom'
 import AgentWorkspace from './pages/AgentWorkspace'
+import KnowledgeDocs from './pages/KnowledgeDocs'
 import RunDetail from './pages/RunDetail'
 import PromptRegistry from './pages/PromptRegistry'
 import { listProviders, selectProvider } from './api/client'
@@ -77,6 +78,7 @@ function Nav() {
         Investment Research Copilot
       </span>
       <NavLink to="/" className={linkClass} end>Workspace</NavLink>
+      <NavLink to="/knowledge" className={linkClass}>Knowledge</NavLink>
       <NavLink to="/prompts" className={linkClass}>Prompts</NavLink>
       <ProviderSelector />
     </nav>
@@ -91,6 +93,7 @@ ReactDOM.createRoot(document.getElementById('root')!).render(
           <Nav />
           <Routes>
             <Route path="/" element={<AgentWorkspace />} />
+            <Route path="/knowledge" element={<KnowledgeDocs />} />
             <Route path="/runs/:runId" element={<RunDetail />} />
             <Route path="/prompts" element={<PromptRegistry />} />
           </Routes>

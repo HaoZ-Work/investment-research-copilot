@@ -4,7 +4,7 @@ from uuid import UUID
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlmodel import select
 
-from app.models.prompt import PromptTemplate, PromptVersion
+from app.models.prompt import PROMPT_KIND_ROLE, PromptTemplate, PromptVersion
 from app.prompts.role_profiles import DEFAULT_SYSTEM_PROMPTS, normalize_role_profile
 
 
@@ -25,6 +25,7 @@ async def resolve_prompt_for_role(
         select(PromptVersion)
         .join(PromptTemplate, PromptVersion.template_id == PromptTemplate.id)
         .where(
+            PromptTemplate.prompt_kind == PROMPT_KIND_ROLE,
             PromptTemplate.task_type == normalized_role,
             PromptVersion.is_active,
         )
