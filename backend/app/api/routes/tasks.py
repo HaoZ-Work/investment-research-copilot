@@ -8,7 +8,7 @@ from sqlmodel import select
 from app.db.database import get_session
 from app.models.task import Task, TaskCreate, TaskRead
 from app.models.agent_run import AgentRun, AgentRunRead
-from app.services.agent_orchestrator import AgentOrchestrator
+from app.agent.agent_orchestrator import AgentOrchestrator
 
 router = APIRouter()
 

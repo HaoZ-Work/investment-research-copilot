@@ -1,12 +1,13 @@
 services:
   postgres:
     image: postgres:16
+    restart: unless-stopped
     environment:
       POSTGRES_DB: ${POSTGRES_DB:-copilot}
       POSTGRES_USER: ${POSTGRES_USER:-copilot}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-copilot}
     ports:
-      - "5432:5432"
+      - "${TAILSCALE_HOST_IP:-100.104.253.32}:${POSTGRES_PORT:-5433}:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
     healthcheck:
@@ -17,30 +18,44 @@ services:
 
   backend:
     build: ./backend
+    restart: unless-stopped
     ports:
-      - "8000:8000"
+      - "${TAILSCALE_HOST_IP:-100.104.253.32}:${BACKEND_PORT:-8010}:8000"
     environment:
       DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-copilot}:${POSTGRES_PASSWORD:-copilot}@postgres:5432/${POSTGRES_DB:-copilot}
-      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY}
-      GITHUB_TOKEN: ${GITHUB_TOKEN}
-      MEMEX_MCP_URL: ${MEMEX_MCP_URL}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      GITHUB_TOKEN: ${GITHUB_TOKEN:-}
+      MEMEX_MCP_URL: ${MEMEX_MCP_URL:-}
+      LLM_PROVIDERS_FILE: ${LLM_PROVIDERS_FILE:-/providers/providers.local.json}
+      LLM_DEFAULT_PROVIDER: ${LLM_DEFAULT_PROVIDER:-api-proxy-google}
     volumes:
       - ./backend:/app
+      - ${LLM_PROVIDERS_FILE_HOST:-/home/dtdysh/trading-system/tmp/claude-chat-python/providers.local.json}:/providers/providers.local.json:ro
     depends_on:
       postgres:
         condition: service_healthy
-    command: uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
+    command: >
+      sh -c "python scripts/migrate.py
+      && python scripts/seed_demo_data.py
+      && uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload"
+    healthcheck:
+      test: ["CMD-SHELL", "python -c \"import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health').read()\""]
+      interval: 10s
+      timeout: 5s
+      retries: 10
 
   frontend:
     build: ./frontend
+    restart: unless-stopped
     ports:
-      - "3000:3000"
+      - "${TAILSCALE_HOST_IP:-100.104.253.32}:${FRONTEND_PORT:-3001}:3000"
     environment:
-      VITE_API_URL: http://localhost:8000
+      VITE_API_URL: ${VITE_API_URL:-http://100.104.253.32:8010}
     volumes:
       - ./frontend/src:/app/src
     depends_on:
-      - backend
+      backend:
+        condition: service_healthy
     command: npm run dev -- --host 0.0.0.0 --port 3000
 
 volumes:

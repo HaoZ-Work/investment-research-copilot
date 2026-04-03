@@ -8,6 +8,7 @@ describe('Task type contract', () => {
       id: 'task-1',
       title: 'Research MSFT',
       description: 'Analyze earnings',
+      role_profile: 'financial_researcher',
       status: 'pending',
       created_at: '2026-04-03T00:00:00Z',
     }

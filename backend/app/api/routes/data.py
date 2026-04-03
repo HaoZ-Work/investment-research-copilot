@@ -1,8 +1,7 @@
 from typing import List
-from datetime import date, timedelta
-
 from fastapi import APIRouter, Depends, Query
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy import desc
 from sqlmodel import select
 
 from app.db.database import get_session
@@ -14,16 +13,16 @@ router = APIRouter()
 @router.get("/prices", response_model=List[DemoPriceRead])
 async def get_prices(
     ticker: str = Query(..., description="Ticker symbol, e.g. MSFT"),
-    days: int = Query(30, ge=1, le=365, description="Number of past days"),
+    days: int = Query(30, ge=1, le=365, description="Number of latest available daily rows"),
     session: AsyncSession = Depends(get_session),
 ):
-    since = date.today() - timedelta(days=days)
     result = await session.execute(
         select(DemoPrice)
-        .where(DemoPrice.ticker == ticker.upper(), DemoPrice.date >= since)
-        .order_by(DemoPrice.date)
+        .where(DemoPrice.ticker == ticker.upper())
+        .order_by(desc(DemoPrice.date))
+        .limit(days)
     )
-    return result.scalars().all()
+    return list(reversed(result.scalars().all()))
 
 
 @router.get("/tickers", response_model=List[str])

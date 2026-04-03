@@ -8,7 +8,7 @@
 - AI Ops Copilot 的平台自动化能力
 - Data Agent 的数据查询、分析和可视化能力
 
-产品层采用 **FastAPI + React + PostgreSQL**，工具/知识层预留 **Memex / MCP** 集成，Prompt 通过 **Prompt Registry** 做版本管理，部署上先支持本机直接启动和 Docker Compose，本地演示优先。
+产品层采用 **FastAPI + React + PostgreSQL**。后端智能模块按 **Agent / Tools / Knowledge / Prompts** 四层组织，平台底座保留 **API / DB / Models / Core**。工具层预留 **Memex / MCP** 集成，Prompt 通过 **Prompt Registry + Role Profile 路由** 做版本管理，部署上先支持本机直接启动和 Docker Compose，本地演示优先。
 
 核心演示链路是：
 
@@ -21,11 +21,17 @@
 当前项目已经完成 V1 的一部分核心闭环：
 
 - 前端 Agent Workspace、Run Detail、Prompt Registry 基础页面已实现
+- Agent Workspace 已支持选择 `role_profile`
+- Workspace 右侧已支持 Final Summary Markdown 预览，以及从 ToolCall output 自动抽取 ticker 级结果图表
 - 后端 Task / Run / Approval / Prompt / Data / Provider API 已实现
 - Agent Run 可以调用 `query_db`、`fetch_market_data`、`retrieve_docs` 等工具，并记录 ToolCall
 - Prompt Version 可以激活，Run 会记录实际使用的版本
 - PostgreSQL 存储核心业务对象和 demo price 数据
+- `demo_prices` 已改为启动时从 Yahoo Finance 拉取真实 MSFT/AAPL/GOOGL 日线数据，不再随机生成
 - 写操作工具已接入 ApprovalRequest 机制
+- Docker Compose 已支持绑定 Tailscale IP，并在 backend 启动时先执行 migration 再 seed demo data
+- backend 容器已支持只读挂载宿主机 LLM provider 配置文件
+- `financial_researcher` 和 `financial_data_engineer` 已有各自默认 Prompt；researcher 默认不检查平台健康，data engineer 默认偏数据质量/回退路径验证
 - Gemini tool-calling、Run Detail task/run 回退、Tool Timeline 展示、User Prompt 展示等问题已修复
 
 ## 产品定位
@@ -50,6 +56,16 @@
 
 ## 架构规划
 
+后端采用“平台底座 + 四层智能模块”：
+
+- **平台底座**：`api/`、`db/`、`models/`、`core/`
+- **Agent Orchestration Layer**：`agent/`
+- **MCP Tool Execution Layer**：`tools/`
+- **Knowledge Layer**：`knowledge/`
+- **Role-based Prompt Layer**：`prompts/`
+
+V1 只保留一个 Agent，默认服务 `financial_researcher`，但通过 `Task.role_profile` 和 Prompt 路由保留未来扩展 `financial_data_engineer` 的口子。Tool Set 和 Tool Policy 暂不按角色拆分。
+
 ## 1. 前端：Agent Workspace
 
 前端不是普通聊天页，而是一个偏产品化的 **Agent Workspace**。
@@ -58,9 +74,11 @@
 
 - **Agent Workspace**
   - 任务输入
+  - Role Profile 选择
+  - 按角色切换默认任务建议
   - 任务状态列表
   - 待审批操作卡片
-  - 示例行情图表
+  - 右侧结果预览：Markdown Final Summary + 自动生成的 ticker 图表
   - 最新 Run 快捷入口
 
 - **Run Detail**
@@ -100,9 +118,17 @@
 - Run / ToolCall / Approval 审计数据持久化
 - 数据查询和前端展示 API
 
+### 后端目录规划
+
+- `agent/`: 单 Agent 编排、Agent loop、Run 生命周期推进
+- `tools/`: tool registry、共享审批策略、local/MCP tool adapter
+- `knowledge/`: 统一知识检索入口，V1 先薄封装现有 `retrieve_docs`
+- `prompts/`: role profile 定义、按角色选择 system prompt / active prompt version
+
 ### 核心领域对象
 
 - `Task`: 用户提交的一条需求
+  - 包含 `role_profile`，V1 默认 `financial_researcher`
 - `AgentRun`: 某个 Task 的一次执行实例
 - `ToolCall`: 一次工具调用记录
 - `ApprovalRequest`: 一次高风险动作的人审请求
@@ -135,7 +161,7 @@ PostgreSQL 负责存储产品状态和分析元数据：
 
 MVP 阶段 PostgreSQL 足够作为主数据库；向量检索和 embedding 可以后续再加。
 
-## 4. 工具层：MCP / Memex / 自定义 Tool
+## 4. MCP Tool Execution Layer：MCP / Memex / 自定义 Tool
 
 优先复用 Memex/MCP 思路，而不是一开始重写所有底层工具。
 
@@ -178,7 +204,18 @@ MVP 阶段 PostgreSQL 足够作为主数据库；向量检索和 embedding 可�
 - **Monitoring**
   - 获取 Grafana 相关指标或摘要
 
-## 5. Prompt Registry 和 Agent Workflow
+## 5. Knowledge Layer
+
+Knowledge Layer 先做轻量抽象，不急着引入重型向量库或知识图谱。
+
+### V1 范围
+
+- 提供统一知识检索入口，例如 `retrieve_knowledge(query, role_profile, knowledge_scope)`
+- 底层先复用现有文档/SOP 检索能力
+- 返回内容时保留 `role_profile` 和 `knowledge_scope`，方便后续扩展研究知识域和数据工程知识域
+- V1 默认优先服务金融研究者知识检索，数据工程知识先保留接口口子
+
+## 6. Role-based Prompt Layer 和 Agent Workflow
 
 Prompt 管理应该是一等功能，而不是只有硬编码字符串。
 
@@ -189,10 +226,18 @@ Prompt 管理应该是一等功能，而不是只有硬编码字符串。
 - 每个模板可以标记一个 active version
 - 每次 AgentRun 要记录实际使用的 Prompt Version
 - 持久化渲染后的 System Prompt、关联上下文引用和最终摘要
+- 同一个 Agent 根据 `Task.role_profile` 路由不同角色的系统提示词
+
+### Role Profile 策略
+
+- `financial_researcher`: V1 默认角色，偏研究分析、结论归纳、证据引用和报告表达
+- `financial_data_engineer`: 预留角色，偏 schema/pipeline 诊断、工程约束、变更风险和 runbook 风格输出
+- 两种角色暂时共享同一套 Tool Set 和 Tool Policy，只切换 Prompt，不切换工具权限矩阵
+- researcher 默认不主动调用 GitHub/CI/K8s 检查；data engineer 默认优先做数据质量和 fallback 验证，只有用户明确要求时才看平台状态
 
 ### Agent Workflow 形态
 
-V1 阶段单 Agent + 显式阶段就够用：
+V1 阶段单 Agent + Role-based Prompt + 显式阶段就够用：
 
 1. 理解任务
 2. 检索上下文
@@ -251,6 +296,7 @@ V1 阶段单 Agent + 显式阶段就够用：
 ### V1 验收标准
 
 - 用户可以从前端提交任务并启动 Run
+- 用户可以在创建任务时选择 Role Profile，默认 `financial_researcher`
 - 后端能记录 Run 状态和 ToolCall Trace
 - 文档/SOP 检索可以通过 mock 或 MCP 返回结果
 - 至少有一次数据库查询会出现在 run trace 和 final summary 中
@@ -258,6 +304,7 @@ V1 阶段单 Agent + 显式阶段就够用：
 - 至少有一次 GitHub/CI 或 K8s 状态检查可以出现在 trace 中
 - 写操作会被审批机制阻断
 - Run 页面能看到使用的 Prompt Version、User Prompt、System Prompt、Tool Timeline、Final Summary
+- Docker Compose 可以在 Tailscale IP 上拉起前端、后端、Postgres；后端启动时 migration 和 demo seed 自动执行完成
 
 ## V2：更强的数据和平台自动化
 

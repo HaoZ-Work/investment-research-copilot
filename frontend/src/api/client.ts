@@ -1,7 +1,7 @@
 import axios from 'axios'
 import type {
   Task, AgentRun, ToolCall, ApprovalRequest,
-  PromptTemplate, PromptVersion, DemoPrice,
+  PromptTemplate, PromptVersion, DemoPrice, RoleProfile,
 } from '../types'
 
 const api = axios.create({
@@ -10,7 +10,7 @@ const api = axios.create({
 })
 
 // Tasks
-export const createTask = (data: { title: string; description: string }) =>
+export const createTask = (data: { title: string; description: string; role_profile: RoleProfile }) =>
   api.post<Task>('/tasks', data).then(r => r.data)
 
 export const listTasks = () =>

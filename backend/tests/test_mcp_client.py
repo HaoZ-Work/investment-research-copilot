@@ -1,6 +1,6 @@
 import pytest
-from app.services import mcp_client
-from app.services.mcp_client import (
+from app.tools import mcp_client
+from app.tools.mcp_client import (
     call_tool,
     WriteToolError,
     REQUIRES_APPROVAL,
@@ -55,7 +55,7 @@ async def test_write_tools_are_in_requires_approval_set():
 @pytest.mark.asyncio
 async def test_query_db_rejects_non_select():
     """query_db must reject non-SELECT SQL."""
-    from app.services.mcp_client import WriteToolError
+    from app.tools.mcp_client import WriteToolError
     with pytest.raises(WriteToolError):
         await call_tool("query_db", {"sql": "DELETE FROM demo_prices"})
 

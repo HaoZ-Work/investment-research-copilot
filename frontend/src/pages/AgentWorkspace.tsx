@@ -1,17 +1,66 @@
-import { useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { useNavigate } from 'react-router-dom'
-import { createTask, runTask, listTasks, listApprovals, getPrices } from '../api/client'
+import {
+  createTask,
+  getRun,
+  getRunToolCalls,
+  listApprovals,
+  listTasks,
+  runTask,
+} from '../api/client'
 import StatusBadge from '../components/StatusBadge'
 import ApprovalCard from '../components/ApprovalCard'
-import PriceChart from '../components/PriceChart'
 import { PlayCircle, ChevronRight } from 'lucide-react'
+import TaskResultPanel from '../components/TaskResultPanel'
+import type { RoleProfile } from '../types'
+
+const ROLE_OPTIONS: Array<{ value: RoleProfile; label: string; description: string }> = [
+  {
+    value: 'financial_researcher',
+    label: 'Financial Researcher',
+    description: 'Research-oriented analysis and report-style synthesis',
+  },
+  {
+    value: 'financial_data_engineer',
+    label: 'Financial Data Engineer',
+    description: 'Pipeline, schema, and platform diagnostics oriented prompt',
+  },
+]
+
+const DEMO_TASKS_BY_ROLE: Record<RoleProfile, Array<{ title: string; description: string }>> = {
+  financial_researcher: [
+    {
+      title: 'MSFT 30D investment research memo',
+      description:
+        'Write a concise Markdown investment memo for MSFT over the past 30 trading days. First retrieve relevant research SOPs, then query demo_prices for MSFT close/returns/PnL, and end with a final summary covering trend observations, return/PnL interpretation, risks, and data caveats. Do not check GitHub, CI, K8s, or deployment status.',
+    },
+    {
+      title: 'AAPL vs GOOGL 60D relative return review',
+      description:
+        'Compare AAPL and GOOGL over the past 60 trading days. Use retrieve_docs for research methodology context, query demo_prices for both tickers, compare close trends, returns, and PnL behavior, and produce a Markdown summary with relative strength, drawdown-style observations, and recommended follow-up analysis. Do not inspect platform or deployment status.',
+    },
+  ],
+  financial_data_engineer: [
+    {
+      title: 'demo_prices freshness and ticker coverage audit',
+      description:
+        'Audit whether demo_prices is fresh and analytically trustworthy. Retrieve relevant data runbooks, run SQL SELECT checks for max(date), row counts, and ticker coverage across MSFT/AAPL/GOOGL, and return a Markdown data-quality summary with findings, caveats, and recommended next actions. Do not inspect GitHub, CI, K8s, or deployment status.',
+    },
+    {
+      title: 'NVDA missing-data fallback verification',
+      description:
+        'Verify the missing-data fallback path for NVDA. Query demo_prices for recent NVDA rows first; if no rows are returned, use fetch_market_data to pull recent real market prices, inspect the returned row schema, and summarize how the fallback behaved and what controlled pipeline change you would propose after approval.',
+    },
+  ],
+}
 
 export default function AgentWorkspace() {
   const [title, setTitle] = useState('')
   const [description, setDescription] = useState('')
-  const [chartTicker, setChartTicker] = useState('MSFT')
-  const [activeRunId, setActiveRunId] = useState<string | null>(null)
+  const [roleProfile, setRoleProfile] = useState<RoleProfile>('financial_researcher')
+  const [selectedTaskId, setSelectedTaskId] = useState<string | null>(null)
+  const demoTasks = useMemo(() => DEMO_TASKS_BY_ROLE[roleProfile], [roleProfile])
 
   const navigate = useNavigate()
   const qc = useQueryClient()
@@ -28,16 +77,45 @@ export default function AgentWorkspace() {
     refetchInterval: 3000,
   })
 
-  const { data: priceData = [] } = useQuery({
-    queryKey: ['prices', chartTicker],
-    queryFn: () => getPrices(chartTicker, 30),
+  useEffect(() => {
+    if (!selectedTaskId && tasks.length > 0) {
+      setSelectedTaskId(tasks[0].id)
+    }
+  }, [selectedTaskId, tasks])
+
+  const { data: previewRun } = useQuery({
+    queryKey: ['workspace-preview-run', selectedTaskId],
+    queryFn: () => getRun(selectedTaskId!),
+    enabled: !!selectedTaskId,
+    refetchInterval: query => {
+      const status = query.state.data?.status
+      return status === 'running' || status === 'pending' || status === 'awaiting_approval'
+        ? 2000
+        : false
+    },
   })
+
+  const { data: previewToolCalls = [] } = useQuery({
+    queryKey: ['workspace-preview-tool-calls', previewRun?.id],
+    queryFn: () => getRunToolCalls(previewRun!.id),
+    enabled: !!previewRun?.id,
+    refetchInterval: previewRun?.status === 'completed' ? false : 2000,
+  })
+
+  const selectedTask = useMemo(
+    () => tasks.find(task => task.id === selectedTaskId),
+    [selectedTaskId, tasks],
+  )
 
   const createMutation = useMutation({
     mutationFn: async () => {
-      const task = await createTask({ title, description })
+      const task = await createTask({
+        title,
+        description,
+        role_profile: roleProfile,
+      })
       const run = await runTask(task.id)
-      setActiveRunId(run.id)
+      setSelectedTaskId(task.id)
       setTitle('')
       setDescription('')
       qc.invalidateQueries({ queryKey: ['tasks'] })
@@ -45,27 +123,23 @@ export default function AgentWorkspace() {
     },
   })
 
-  const DEMO_TASKS = [
-    {
-      title: 'Analyze MSFT returns',
-      description: 'Analyze MSFT performance over the past 30 days. Query price and PnL data, check the trading-system GitHub CI status, check k8s trading namespace health, then generate a comprehensive summary with key insights.',
-    },
-    {
-      title: 'AAPL vs GOOGL comparison',
-      description: 'Compare AAPL and GOOGL returns over the past 60 days. Query both tickers from the database, retrieve any relevant investment analysis SOPs, and summarize the findings.',
-    },
-  ]
+  useEffect(() => {
+    if (!title && !description) {
+      setTitle(demoTasks[0].title)
+      setDescription(demoTasks[0].description)
+    }
+  }, [demoTasks, title, description])
 
   return (
-    <div className="max-w-6xl mx-auto p-6 grid grid-cols-1 lg:grid-cols-3 gap-6">
+    <div className="max-w-7xl mx-auto p-6 grid grid-cols-1 xl:grid-cols-5 gap-6">
       {/* Left column */}
-      <div className="lg:col-span-2 space-y-6">
+      <div className="xl:col-span-3 space-y-6">
         {/* Task input */}
         <div className="bg-gray-900 rounded-lg p-5 border border-gray-700">
           <h2 className="text-white font-semibold mb-4">New Research Task</h2>
 
           <div className="mb-3 flex gap-2 flex-wrap">
-            {DEMO_TASKS.map(dt => (
+            {demoTasks.map(dt => (
               <button
                 key={dt.title}
                 onClick={() => { setTitle(dt.title); setDescription(dt.description) }}
@@ -82,6 +156,28 @@ export default function AgentWorkspace() {
             value={title}
             onChange={e => setTitle(e.target.value)}
           />
+          <div className="mb-3 grid grid-cols-1 md:grid-cols-2 gap-2">
+            {ROLE_OPTIONS.map(role => (
+              <button
+                key={role.value}
+                type="button"
+                onClick={() => {
+                  setRoleProfile(role.value)
+                  const firstSuggestion = DEMO_TASKS_BY_ROLE[role.value][0]
+                  setTitle(firstSuggestion.title)
+                  setDescription(firstSuggestion.description)
+                }}
+                className={`text-left rounded border px-3 py-2 transition ${
+                  roleProfile === role.value
+                    ? 'border-blue-500 bg-blue-500/10'
+                    : 'border-gray-700 bg-gray-800 hover:border-gray-500'
+                }`}
+              >
+                <p className="text-sm font-medium text-white">{role.label}</p>
+                <p className="text-xs text-gray-500 mt-1">{role.description}</p>
+              </button>
+            ))}
+          </div>
           <textarea
             className="w-full bg-gray-800 border border-gray-600 rounded px-3 py-2 text-white text-sm mb-3 focus:outline-none focus:border-blue-500 resize-none"
             rows={4}
@@ -115,16 +211,27 @@ export default function AgentWorkspace() {
           ) : (
             <div className="divide-y divide-gray-800">
               {tasks.map(task => (
-                <div key={task.id} className="p-4 flex items-center justify-between hover:bg-gray-800">
-                  <div>
+                <div
+                  key={task.id}
+                  className={`p-4 flex items-center justify-between cursor-pointer transition ${
+                    selectedTaskId === task.id ? 'bg-gray-800' : 'hover:bg-gray-800'
+                  }`}
+                  onClick={() => setSelectedTaskId(task.id)}
+                >
+                  <div className="min-w-0">
                     <p className="text-white text-sm font-medium">{task.title}</p>
                     <p className="text-gray-500 text-xs mt-0.5 line-clamp-1">{task.description}</p>
-                    <p className="text-gray-600 text-xs mt-1">{new Date(task.created_at).toLocaleString()}</p>
+                    <p className="text-gray-600 text-xs mt-1">
+                      {task.role_profile.split('_').join(' ')} · {new Date(task.created_at).toLocaleString()}
+                    </p>
                   </div>
                   <div className="flex items-center gap-3">
                     <StatusBadge status={task.status} />
                     <button
-                      onClick={() => navigate(`/runs/${task.id}`)}
+                      onClick={event => {
+                        event.stopPropagation()
+                        navigate(`/runs/${task.id}`)
+                      }}
                       className="text-gray-400 hover:text-white"
                     >
                       <ChevronRight size={16} />
@@ -137,35 +244,13 @@ export default function AgentWorkspace() {
         </div>
       </div>
 
-      {/* Right column — chart */}
-      <div className="space-y-4">
-        <div className="bg-gray-900 rounded-lg p-4 border border-gray-700">
-          <div className="flex items-center gap-2 mb-3">
-            <label className="text-gray-400 text-sm">Ticker:</label>
-            {['MSFT', 'AAPL', 'GOOGL'].map(t => (
-              <button
-                key={t}
-                onClick={() => setChartTicker(t)}
-                className={`text-xs px-2 py-1 rounded ${chartTicker === t ? 'bg-blue-600 text-white' : 'bg-gray-700 text-gray-300 hover:bg-gray-600'}`}
-              >
-                {t}
-              </button>
-            ))}
-          </div>
-          <PriceChart data={priceData} ticker={chartTicker} />
-        </div>
-
-        {activeRunId && (
-          <div className="bg-gray-900 rounded-lg p-4 border border-blue-700">
-            <p className="text-blue-400 text-sm font-medium mb-2">Active Run</p>
-            <button
-              onClick={() => navigate(`/runs/${activeRunId}`)}
-              className="text-white text-sm underline hover:text-blue-300"
-            >
-              View run details →
-            </button>
-          </div>
-        )}
+      {/* Right column — task result preview */}
+      <div className="xl:col-span-2 space-y-4">
+        <TaskResultPanel
+          run={previewRun}
+          toolCalls={previewToolCalls}
+          onOpenRun={runId => navigate(`/runs/${runId}`)}
+        />
       </div>
     </div>
   )

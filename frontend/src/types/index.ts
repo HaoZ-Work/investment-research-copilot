@@ -1,7 +1,10 @@
+export type RoleProfile = 'financial_researcher' | 'financial_data_engineer'
+
 export interface Task {
   id: string
   title: string
   description: string
+  role_profile: RoleProfile
   status: 'pending' | 'running' | 'completed' | 'failed'
   created_at: string
 }

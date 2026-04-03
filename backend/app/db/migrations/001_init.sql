@@ -25,9 +25,13 @@ CREATE TABLE IF NOT EXISTS tasks (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     title TEXT NOT NULL,
     description TEXT NOT NULL,
+    role_profile TEXT NOT NULL DEFAULT 'financial_researcher',
     status TEXT NOT NULL DEFAULT 'pending',  -- pending | running | completed | failed
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+
+ALTER TABLE tasks
+ADD COLUMN IF NOT EXISTS role_profile TEXT NOT NULL DEFAULT 'financial_researcher';
 
 -- Agent runs
 CREATE TABLE IF NOT EXISTS agent_runs (
@@ -79,6 +83,7 @@ CREATE TABLE IF NOT EXISTS demo_prices (
 
 -- Indexes
 CREATE INDEX IF NOT EXISTS idx_agent_runs_task_id ON agent_runs(task_id);
+CREATE INDEX IF NOT EXISTS idx_tasks_role_profile ON tasks(role_profile);
 CREATE INDEX IF NOT EXISTS idx_tool_calls_run_id ON tool_calls(run_id);
 CREATE INDEX IF NOT EXISTS idx_approval_requests_run_id ON approval_requests(run_id);
 CREATE INDEX IF NOT EXISTS idx_approval_requests_status ON approval_requests(status);
