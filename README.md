@@ -96,8 +96,10 @@
   - 启动时自动 seed 4 篇示例 Knowledge Docs，并发布成可检索 chunks
 
 - **测试**
-  - 后端 pytest 覆盖 Task、Approval、MCP Client 关键逻辑
-  - 前端 Vitest 有基础 smoke test
+  - 后端 pytest 覆盖 Task、Approval、MCP Client、Agent loop、RAG retrieval、`_execute_approved_write` 关键逻辑
+  - 前端 Vitest 覆盖基础组件交互
+  - 前端 Playwright E2E 覆盖 Workspace、Approval、Knowledge Docs、Data Catalog 主流程
+  - 后端内置 `e2e-mock` deterministic provider，避免 E2E 依赖真实 LLM 输出波动
   - 前端 `npm run build` 可通过
 
 ## 当前技术栈
@@ -168,6 +170,15 @@ VITE_API_URL=http://100.104.253.32:8010 npm run dev -- --host 100.104.253.32 --p
 
 - 前端页面: `http://100.104.253.32:3001`
 - 后端健康检查: `http://100.104.253.32:8010/health`
+
+### 2.1 前端 E2E 测试
+
+Playwright E2E 默认使用 `e2e-mock` deterministic provider 来验证“UI -> API -> Agent 状态流转 -> 审批 -> 最终渲染”的主链路，而不是测试真实 LLM 的随机输出。
+
+```bash
+cd frontend
+npm run test:e2e
+```
 
 ### 3. Docker Compose + Tailscale 启动
 

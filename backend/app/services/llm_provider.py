@@ -7,6 +7,7 @@ provider, and wraps litellm.completion.
 import json
 from dataclasses import dataclass
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 from app.core.config import settings
@@ -575,6 +576,10 @@ class ProviderConfig:
         return self.api == "google-generative-ai"
 
     @property
+    def is_e2e_mock(self) -> bool:
+        return self.api == "e2e-mock"
+
+    @property
     def litellm_model(self) -> str:
         prefix = {
             "anthropic-messages": "anthropic",
@@ -611,6 +616,15 @@ def _load_registry() -> dict[str, ProviderConfig]:
             model=m["id"],
             display_name=m.get("name", m["id"]),
         )
+
+    result["e2e-mock"] = ProviderConfig(
+        name="e2e-mock",
+        api="e2e-mock",
+        base_url="mock://local",
+        api_key="mock",
+        model="deterministic-e2e",
+        display_name="E2E Mock",
+    )
     return result
 
 
@@ -675,9 +689,12 @@ def call_llm(
     max_tokens: int = 4096,
 ) -> Any:
     """Call the active provider via litellm."""
+    provider = get_active()
+    if provider.is_e2e_mock:
+        return _call_e2e_mock(messages)
+
     from litellm import completion
 
-    provider = get_active()
     full_messages = [
         {"role": "system", "content": system_prompt},
         *messages,
@@ -691,4 +708,90 @@ def call_llm(
         messages=full_messages,
         tools=TOOLS,
         tool_choice="auto",
+    )
+
+
+def _call_e2e_mock(messages: list[dict]) -> Any:
+    """Return deterministic responses for browser E2E tests."""
+    has_tool_result = any(message.get("role") == "tool" for message in messages)
+    combined_text = "\n".join(
+        str(message.get("content") or "")
+        for message in messages
+    ).lower()
+
+    if "human review is complete" in combined_text:
+        return _mock_text_response(
+            "## Final Summary\n\nApproved write operation completed. "
+            "The requested market-data update was reviewed and applied, "
+            "and the run can be closed safely."
+        )
+
+    if has_tool_result:
+        return _mock_text_response(
+            "## Final Summary\n\nE2E mock tool execution completed. "
+            "The agent received a tool result, synthesized a deterministic "
+            "summary, and persisted the run trace for UI verification."
+        )
+
+    if "approval e2e" in combined_text or "insert_price_data" in combined_text:
+        return _mock_tool_response(
+            tool_call_id="mock-insert-approval",
+            tool_name="insert_price_data",
+            arguments={
+                "ticker": "MSFT",
+                "date": "2026-04-04",
+                "close": 412.34,
+                "returns": 0.001,
+                "pnl": 12.34,
+            },
+        )
+
+    if "catalog e2e" in combined_text or "demo_prices" in combined_text:
+        return _mock_tool_response(
+            tool_call_id="mock-catalog-read",
+            tool_name="get_dataset_catalog",
+            arguments={"table_name": "demo_prices"},
+        )
+
+    return _mock_text_response(
+        "## Final Summary\n\nE2E mock run completed successfully. "
+        "The workspace, run preview, and task history are wired correctly "
+        "under a deterministic test provider."
+    )
+
+
+def _mock_text_response(content: str) -> Any:
+    return SimpleNamespace(
+        choices=[
+            SimpleNamespace(
+                finish_reason="stop",
+                message=SimpleNamespace(content=content, tool_calls=None),
+            )
+        ]
+    )
+
+
+def _mock_tool_response(
+    tool_call_id: str,
+    tool_name: str,
+    arguments: dict[str, Any],
+) -> Any:
+    return SimpleNamespace(
+        choices=[
+            SimpleNamespace(
+                finish_reason="tool_calls",
+                message=SimpleNamespace(
+                    content="",
+                    tool_calls=[
+                        SimpleNamespace(
+                            id=tool_call_id,
+                            function=SimpleNamespace(
+                                name=tool_name,
+                                arguments=json.dumps(arguments),
+                            ),
+                        )
+                    ],
+                ),
+            )
+        ]
     )

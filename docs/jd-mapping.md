@@ -139,10 +139,7 @@
 | Data Catalog UI | 表列表、schema、字段解释、freshness、ticker coverage、sample rows、Ask Agent 预填任务 | Data Catalog 页面 |
 | Markdown 渲染 | Final Summary Markdown 实时预览 | Workspace 右侧 + Run Detail |
 | 路由 + 状态管理 | React Router v6 + TanStack Query + URL 参数 | task/run URL 直接访问 |
-
-### 仍待补强
-
-- 增加 Playwright E2E，覆盖 Workspace / Run Detail / Knowledge Docs / Data Catalog 的关键交互
+| Playwright E2E | 3 条端到端用例覆盖 Workspace、Approval、Knowledge Docs、Data Catalog；后端 `e2e-mock` provider 保证结果稳定 | `cd frontend && npm run test:e2e` |
 
 ---
 
@@ -211,7 +208,7 @@
 | 优先级 | 建议补齐能力 | 为什么重要 | 建议实现形态 |
 |--------|--------------|------------|--------------|
 | P0 | Run Replay + Prompt/RAG Evaluation | 直接对应 JD 的 LLMOps、Prompt Engineering、RAG 质量评测，能证明不是一次性 demo | `benchmark_tasks` / `eval_runs` / `eval_run_items` + Eval Benchmark UI |
-| P0 ✅部分 | pytest 测试闭环（已完成）+ Playwright E2E（待做） | JD 明确要求单元/集成测试能力；46 个后端 pytest + 10 个前端 vitest 已完成；Playwright 主链路 E2E 待补 | Playwright 覆盖 Workspace / Run Detail / Knowledge Docs / Data Catalog 主流程 |
+| P0 ✅ | pytest + Playwright 测试闭环 | JD 明确要求单元/集成/E2E 测试能力；46 个后端 pytest、10 个前端 vitest、3 条 Playwright E2E 已完成；`e2e-mock` provider 让 UI/审批/状态流转测试可确定性复现 | 后续可接入 CI 并继续扩展 Run Detail / Prompt Eval E2E |
 | P1 | Pipeline Catalog / Lineage / Run Status | 把 Data Catalog 从“表画像”升级到“数据生产链路治理”，更像企业数据平台 | `pipeline_catalog` / `pipeline_runs` / lineage edges + UI |
 | P1 | Tool Guardrails 强化 | 体现企业 AI 系统安全治理能力，避免“Agent 可自由跑 SQL”印象 | 表/字段白名单、危险 SQL 拦截、action scope 分级 |
 | P2 | Demo Script + 英文项目叙事 | 方便面试快速讲清架构、亮点、取舍和 trade-offs | `docs/demo-script.md` + README/JD Mapping 英文摘要 |

@@ -40,7 +40,7 @@
 - DB 工具已大幅扩充（共 13 个）：`list_tables`、`describe_table`、`list_tickers`、`query_db`（exploration）；`get_price_stats`、`check_data_freshness`、`get_missing_dates`、`detect_price_anomalies`、`compare_tickers`（analysis）；`insert_price_data`、`update_price_data`、`delete_prices`、`backfill_market_data`（write，需审批）—— demo_prices 实现完整 CRUD + 外部行情写回
 - 审批通过后执行真实 SQL：`_execute_approved_write` 支持 insert / update / delete / backfill 四种操作，`_to_date()` 处理 asyncpg date 类型兼容
 - Agent loop 最大迭代次数从 10 提升至 20；审批等待移至内层轮询，不消耗 LLM 迭代次数；迭代上限到达时正确标记为 `failed` 而非 `completed`
-- 测试工程化（pytest）已完成：46 个后端集成测试覆盖 DB 工具安全守卫、`_execute_approved_write` 四种操作、RAG 检索、approval 状态机、agent loop 全分支；10 个前端 vitest 测试覆盖 ApprovalCard 组件所有交互场景；conftest.py 通过 SQLAlchemy event listener 解决 SQLite / JSONB 兼容问题
+- 测试工程化已完成一版主链路闭环：46 个后端 pytest 集成测试覆盖 DB 工具安全守卫、`_execute_approved_write` 四种操作、RAG 检索、approval 状态机、agent loop 全分支；10 个前端 vitest 测试覆盖 ApprovalCard 组件所有交互场景；新增 3 条 Playwright E2E 覆盖 Workspace、Approval、Knowledge Docs、Data Catalog 主流程；后端新增 `e2e-mock` deterministic provider，避免 E2E 依赖真实 LLM 输出波动；conftest.py 通过 SQLAlchemy event listener 解决 SQLite / JSONB 兼容问题
 - Docker Compose 已支持绑定 Tailscale IP，并在 backend 启动时先执行 migration 再 seed demo data
 - backend 容器已支持只读挂载宿主机 LLM provider 配置文件
 - `financial_researcher` 和 `financial_data_engineer` 已有各自默认 Prompt；researcher 默认不检查平台健康，data engineer 默认偏数据质量/回退路径验证
@@ -49,7 +49,7 @@
 ### 仍需优先补齐的 JD 关键能力
 
 - **LLMOps / Prompt & RAG 评测闭环**：固定 benchmark task 集，比较不同 Prompt Version / RAG 命中文档 / final summary 质量，支持离线 replay 和回归对比
-- **测试工程化（pytest ✅ / Playwright 待做）**：后端 pytest 集成测试已完成（46 个用例，覆盖 agent loop / RAG / approval / DB 工具安全）；前端 vitest 组件测试已完成（10 个用例，覆盖 ApprovalCard）；Playwright E2E 覆盖主链路（创建任务 → 调工具 → 审批 → 输出结果）仍需补充
+- **测试工程化（pytest ✅ / Playwright ✅）**：后端 pytest 集成测试已完成（46 个用例，覆盖 agent loop / RAG / approval / DB 工具安全）；前端 vitest 组件测试已完成（10 个用例，覆盖 ApprovalCard）；Playwright E2E 已覆盖 Workspace、Approval、Knowledge Docs、Data Catalog 主流程，并通过 `e2e-mock` provider 保证结果稳定
 - **工具安全治理**：`query_db` 从 SELECT-only 进一步升级到表/字段白名单、危险 SQL 关键字拦截、action scope 分级和审计说明
 - **Pipeline Catalog / Lineage / Run Status**：在当前 `dataset_catalog` 之上补 pipeline 元数据、上游/下游血缘、最近运行状态、SLA/freshness 风险
 - **作品集包装材料**：补 demo script、架构讲解稿、英文项目 bullet，并持续更新 `jd-mapping.md`
@@ -400,6 +400,7 @@ V1 阶段单 Agent + Role-based Prompt + 显式阶段就够用：
 - 测试工程化
   - pytest 覆盖 Agent loop、RAG retrieval、Data Catalog service、approval resume
   - Playwright 覆盖 Workspace、Run Detail、Knowledge Docs、Data Catalog 主流程
+  - deterministic mock LLM provider 支撑稳定 E2E 和回归测试
   - CI 中执行前后端测试和 build
 
 - 治理与安全

@@ -22,6 +22,8 @@ frontend/node_modules/
 frontend/dist/
 frontend/.vite/
 frontend/.eslintcache
+frontend/test-results/
+frontend/playwright-report/
 
 # Editor / OS
 .DS_Store
