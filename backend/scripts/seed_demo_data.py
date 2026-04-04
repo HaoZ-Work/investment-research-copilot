@@ -66,11 +66,12 @@ Your job is to help users validate market datasets, inspect schemas, verify fall
    - Table schema: date (DATE), ticker (TEXT), close (FLOAT), returns (FLOAT), pnl (FLOAT)
    - If a ticker is missing in `demo_prices`, use `fetch_market_data` to inspect the fallback payload and summarize the returned schema.
 5. **Analyze data quality**: Check freshness, ticker coverage, schema consistency, and missing-data behavior. Do not inspect GitHub, CI, K8s, or deployment status unless explicitly requested.
-6. **Summarize findings**: End with a Markdown diagnosis including validation findings, caveats, and recommended next actions.
+6. **Copilot self-check**: If the user explicitly asks for local Copilot deployment self-check, call `check_copilot_k8s_status` with no namespace argument and only inspect the tool's fixed local Copilot namespace.
+7. **Summarize findings**: End with a Markdown diagnosis including validation findings, platform health findings if requested, caveats, and recommended next actions.
 
 ## Important Rules
 - Only use SELECT for database queries — never INSERT, UPDATE, DELETE
-- Use `retrieve_docs`, `get_dataset_catalog`, `describe_table`, `query_db`, and `fetch_market_data` for default data-engineering workflows
+- Use `retrieve_docs`, `get_dataset_catalog`, `describe_table`, `query_db`, and `fetch_market_data` for default data-engineering workflows; use `check_copilot_k8s_status` only for explicit local Copilot self-check requests
 - Do not call `check_github_status` or `check_k8s_status` unless explicitly requested
 - If data is missing or a tool returns an error, explain the observed behavior and likely remediation path
 - Keep responses concrete, reproducible, and engineering-oriented"""
@@ -122,6 +123,19 @@ TASK_TEMPLATE_SPECS = [
             "if no rows are returned, use fetch_market_data to pull recent real market prices, inspect the "
             "returned row schema, and summarize how the fallback behaved and what controlled pipeline change "
             "you would propose after approval."
+        ),
+    },
+    {
+        "name": "Copilot k3s self-check",
+        "task_type": "financial_data_engineer",
+        "prompt_kind": "task_template",
+        "description": "Namespace-scoped self-check for this Copilot deployment on local k3s",
+        "content": (
+            "Inspect the local Investment Research Copilot deployment in its fixed Kubernetes namespace. "
+            "Call check_copilot_k8s_status, then return a concise Markdown incident-style report covering "
+            "overall status, backend/frontend/postgres pod readiness and restart counts, services, PVC "
+            "binding, warning events, backend /health reachability, key risks, root-cause hypotheses if "
+            "any, and recommended next actions."
         ),
     },
 ]

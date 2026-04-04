@@ -14,7 +14,7 @@
 | 能力点 | 实现位置 | 可验证方式 |
 |--------|----------|------------|
 | 多模型 Provider 支持 | `app/services/llm_provider.py` — litellm 封装，支持 Gemini / Claude / GPT 动态切换 | `GET /providers` 接口；前端 Provider 切换按钮 |
-| OpenAI function calling 格式 | `TOOLS` 列表（19 个工具的 JSON Schema）+ litellm 自动转换各 provider 原生格式 | `app/services/llm_provider.py` |
+| OpenAI function calling 格式 | `TOOLS` 列表（20 个工具的 JSON Schema）+ litellm 自动转换各 provider 原生格式 | `app/services/llm_provider.py` |
 | 全栈闭环 | React Workspace → FastAPI → PostgreSQL → LLM → 工具执行 → 前端展示 | 端到端提交任务，观察 Run Detail |
 | 异步后端 | `asyncio` + `asyncpg` + `SQLAlchemy Async` | `app/agent/agent_orchestrator.py` — `async def _agent_loop` |
 
@@ -47,11 +47,11 @@
 
 | 能力点 | 实现位置 | 可验证方式 |
 |--------|----------|------------|
-| 工具注册中心 | `TOOL_REGISTRY: dict[str, Callable]` — 19 个工具统一注册 | `app/tools/mcp_client.py` |
+| 工具注册中心 | `TOOL_REGISTRY: dict[str, Callable]` — 20 个工具统一注册 | `app/tools/mcp_client.py` |
 | 审批策略 | `REQUIRES_APPROVAL: set[str]` — 写工具永远阻断，读工具直接执行 | 提交 insert/delete 任务观察 blocking |
 | WriteToolError 机制 | 写工具抛出 `WriteToolError(action_type, payload)`，Agent 层捕获并路由 | `app/tools/write_tool_error.py` |
 | 工具分层 | DB 探索 / DB 分析 / DB 写 / 外部工具 / 平台写 — 五类清晰分层 | `app/tools/db_tool.py` + `mcp_client.py` |
-| 外部 MCP 集成入口 | `check_k8s_status` / `retrieve_docs` 预留 Memex MCP URL 接口 | `app/core/config.py` → `memex_mcp_url` |
+| 外部 MCP / 运维工具集成入口 | `check_copilot_k8s_status`（本地 k3s 自检）+ `check_k8s_status` / `retrieve_docs` 预留 Memex MCP URL 接口 | `app/tools/k8s_tool.py` + `app/core/config.py` |
 
 ---
 
@@ -158,7 +158,8 @@
 | 服务编排 | docker-compose 含 postgres / backend / frontend，网络隔离，healthcheck | compose 文件 |
 | 启动自动化 | backend 启动前自动执行 migrate + seed（Yahoo Finance 真实数据） | compose command 字段 |
 | Tailscale 网络 | 绑定 Tailscale IP，多机可访问 | `TAILSCALE_HOST_IP` 环境变量 |
-| K8s 状态检查 | `check_k8s_status` 工具 — 调用 Memex MCP K8s API，mock 可用 | K8s 相关任务 |
+| 本地 k3s 自检 | `check_copilot_k8s_status` 工具 — 固定检查 `investment-copilot-demo` namespace，pod/service/PVC/events/backend health，非集群环境优雅返回 `k8s_unavailable` | Data Engineer `Copilot k3s self-check` 任务 |
+| 外部 K8s 状态检查扩展口 | `check_k8s_status` 工具 — 调用 Memex MCP K8s API，mock 可用 | 平台运维类扩展任务 |
 | Argo CD 集成 | `trigger_deploy` 工具 — 审批后触发 Argo CD sync | 部署审批任务 |
 | GitHub Actions | `check_github_status` 工具 — 查 CI 状态和 open PRs | CI 状态检查任务 |
 
@@ -190,7 +191,7 @@
 > 以下为简历/面试口头描述示例，可按目标岗位侧重调整。
 
 **AI Agent 方向：**
-- 设计并实现了基于 function calling 的单 Agent 编排框架，支持 19 个工具（DB 探索/分析/写入、市场数据、RAG 检索、GitHub/K8s 状态检查），内置审批门控和 LLM 续跑机制
+- 设计并实现了基于 function calling 的单 Agent 编排框架，支持 20 个工具（DB 探索/分析/写入、市场数据、RAG 检索、GitHub/K8s 状态检查与 Copilot 自检），内置审批门控和 LLM 续跑机制
 - 解决了 Gemini 多轮 tool calling 格式兼容问题，通过 user message 注入工具结果，实现跨 provider 统一 Agent 逻辑
 
 **LLMOps 方向：**

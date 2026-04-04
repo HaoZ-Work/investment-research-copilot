@@ -1,0 +1,58 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: backend
+  namespace: investment-copilot-demo
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: backend
+  template:
+    metadata:
+      labels:
+        app: backend
+    spec:
+      serviceAccountName: copilot-backend
+      containers:
+        - name: backend
+          image: investment-research-copilot-backend:latest
+          imagePullPolicy: IfNotPresent
+          ports:
+            - containerPort: 8000
+              name: http
+          envFrom:
+            - configMapRef:
+                name: copilot-backend-config
+            - secretRef:
+                name: copilot-backend-secret
+          volumeMounts:
+            - name: provider-config
+              mountPath: /providers
+              readOnly: true
+          command:
+            - /bin/sh
+            - -c
+            - |
+              python scripts/migrate.py \
+                && python scripts/seed_demo_data.py \
+                && uvicorn app.main:app --host 0.0.0.0 --port 8000
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: 8000
+            initialDelaySeconds: 10
+            periodSeconds: 5
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: 8000
+            initialDelaySeconds: 30
+            periodSeconds: 10
+      volumes:
+        - name: provider-config
+          secret:
+            secretName: copilot-backend-secret
+            items:
+              - key: providers.local.json
+                path: providers.local.json

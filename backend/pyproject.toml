@@ -17,6 +17,7 @@ python-dotenv = "^1.0"
 pydantic-settings = "^2.6"
 alembic = "^1.14"
 psycopg2-binary = "^2.9"
+kubernetes = "^29.0"
 
 [tool.poetry.group.dev.dependencies]
 pytest = "^8"

@@ -49,9 +49,9 @@ const FALLBACK_TASKS_BY_ROLE: Record<RoleProfile, Array<{ title: string; descrip
         'Audit whether demo_prices is fresh and analytically trustworthy. Retrieve relevant data runbooks, run SQL SELECT checks for max(date), row counts, and ticker coverage across MSFT/AAPL/GOOGL, and return a Markdown data-quality summary with findings, caveats, and recommended next actions. Do not inspect GitHub, CI, K8s, or deployment status.',
     },
     {
-      title: 'NVDA missing-data fallback verification',
+      title: 'Copilot k3s self-check',
       description:
-        'Verify the missing-data fallback path for NVDA. Query demo_prices for recent NVDA rows first; if no rows are returned, use fetch_market_data to pull recent real market prices, inspect the returned row schema, and summarize how the fallback behaved and what controlled pipeline change you would propose after approval.',
+        'Inspect the local Investment Research Copilot deployment in its fixed Kubernetes namespace. Call check_copilot_k8s_status, then return a concise Markdown incident-style report covering overall status, backend/frontend/postgres pod readiness and restart counts, services, PVC binding, warning events, backend /health reachability, key risks, root-cause hypotheses if any, and recommended next actions.',
     },
   ],
 }

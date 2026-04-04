@@ -17,6 +17,8 @@ class Settings(BaseSettings):
     embedding_api_key: str = ""
     embedding_base_url: str = ""
     embedding_fallback_provider: str = "local_hashing"
+    copilot_k8s_namespace: str = "investment-copilot-demo"
+    copilot_backend_health_url: str = "http://backend:8000/health"
 
 
 settings = Settings()

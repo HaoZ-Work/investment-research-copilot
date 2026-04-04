@@ -31,6 +31,8 @@
 - Knowledge Docs 已支持内置 Markdown 文档管理、发布重建索引、按角色/知识域检索测试
 - Data Catalog 已支持展示 `demo_prices` 的表元数据、schema、字段解释、freshness、ticker coverage、sample rows、数据质量摘要，以及一键跳转 Workspace 预填数据审计任务
 - Data Catalog 元数据已通过 `get_dataset_catalog` 暴露给 Agent；`financial_data_engineer` 默认会先查共享 catalog 语义层，再看物理 schema 和数据行
+- 新增 `check_copilot_k8s_status` 自检工具和 `Copilot k3s self-check` Data Engineer 任务模板，用于只读检查本地 `investment-copilot-demo` namespace 下 Copilot 自己的 pod/service/PVC/event/backend health
+- 新增 `deploy/k8s/` manifests，支持把 Copilot 部署到本机 k3s，并通过 namespace-scoped Role/RoleBinding 把自检工具权限限制在当前 demo namespace
 - `retrieve_docs` 已优先从内置 `knowledge_chunks` 的 pgvector embedding 索引做向量检索并返回 sources，知识库无命中时再回退 Memex/mock
 - PostgreSQL 存储核心业务对象和 demo price 数据
 - `demo_prices` 已改为启动时从 Yahoo Finance 拉取真实 MSFT/AAPL/GOOGL 日线数据，不再随机生成
@@ -205,6 +207,7 @@ MVP 阶段 PostgreSQL + pgvector 足够作为主数据库和向量检索层。�
 - **Tool / MCP 层负责“如何访问外部系统、如何解析和返回结构化结果”**
   - 例如由 `fetch_market_data` 负责请求 Yahoo Finance 并把日线行情转成标准字段
   - 由 `query_db` 负责执行只读 SQL 并返回 rows / count
+  - 由 `check_copilot_k8s_status` 负责对当前 Copilot namespace 做 namespace-scoped 只读自检，并在非集群环境优雅返回 `k8s_unavailable`
 
 当前仓库里 `fetch_market_data` 先实现成后端本地 tool adapter；从架构归属上，它仍然属于 Tool/MCP 侧能力，后续可以平滑外置成独立 MCP server。
 

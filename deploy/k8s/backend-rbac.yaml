@@ -1,0 +1,30 @@
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: copilot-self-check-reader
+  namespace: investment-copilot-demo
+rules:
+  - apiGroups: [""]
+    resources:
+      - pods
+      - services
+      - persistentvolumeclaims
+      - events
+    verbs:
+      - get
+      - list
+      - watch
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: copilot-self-check-reader
+  namespace: investment-copilot-demo
+subjects:
+  - kind: ServiceAccount
+    name: copilot-backend
+    namespace: investment-copilot-demo
+roleRef:
+  kind: Role
+  name: copilot-self-check-reader
+  apiGroup: rbac.authorization.k8s.io

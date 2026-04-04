@@ -8,6 +8,7 @@ interface Props {
 const TOOL_COLOR: Record<string, string> = {
   retrieve_docs: 'border-green-600',
   query_db: 'border-green-600',
+  check_copilot_k8s_status: 'border-green-600',
   check_github_status: 'border-green-600',
   check_k8s_status: 'border-green-600',
   write_code: 'border-orange-500',
