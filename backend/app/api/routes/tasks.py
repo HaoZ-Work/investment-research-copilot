@@ -1,8 +1,9 @@
 from typing import List
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, BackgroundTasks
+from fastapi import APIRouter, Depends, HTTPException, BackgroundTasks, Response
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy import text
 from sqlmodel import select
 
 from app.db.database import get_session
@@ -55,6 +56,24 @@ async def get_latest_run_for_task(
     if not run:
         raise HTTPException(status_code=404, detail="Run not found")
     return run
+
+
+@router.delete("/{task_id}", status_code=204)
+async def delete_task(task_id: UUID, session: AsyncSession = Depends(get_session)):
+    task = await session.get(Task, task_id)
+    if not task:
+        raise HTTPException(status_code=404, detail="Task not found")
+    # Nullify eval_run_items.run_id references before cascade-deleting runs
+    await session.execute(
+        text("""
+            UPDATE eval_run_items SET run_id = NULL
+            WHERE run_id IN (SELECT id FROM agent_runs WHERE task_id = :task_id)
+        """),
+        {"task_id": task_id},
+    )
+    await session.delete(task)
+    await session.commit()
+    return Response(status_code=204)
 
 
 @router.post("/{task_id}/run", response_model=AgentRunRead, status_code=202)

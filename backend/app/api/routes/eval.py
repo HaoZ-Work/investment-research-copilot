@@ -2,11 +2,14 @@ from datetime import datetime
 from typing import List, Optional
 from uuid import UUID
 
-from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
+from fastapi import (
+    APIRouter, BackgroundTasks, Depends, HTTPException, Response,
+)
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlmodel import SQLModel, select
 
 from app.db.database import get_session
+from app.models.agent_run import AgentRun, ToolCall
 from app.models.eval import BenchmarkTask, EvalRun, EvalRunItem
 from app.models.prompt import PromptVersion
 from app.services.eval_service import run_eval
@@ -42,6 +45,9 @@ class EvalRunItemRead(SQLModel):
     duration_seconds: Optional[float]
     status: str
     error: Optional[str]
+    # Enhanced detail
+    tool_names: List[str] = []
+    final_summary: Optional[str] = None
 
 
 class EvalRunRead(SQLModel):
@@ -83,7 +89,10 @@ async def create_eval_run(
     session: AsyncSession = Depends(get_session),
 ):
     if body.eval_type not in ("role_prompt", "task_template"):
-        raise HTTPException(status_code=400, detail="eval_type must be role_prompt or task_template")
+        raise HTTPException(
+            status_code=400,
+            detail="eval_type must be role_prompt or task_template",
+        )
 
     # Create EvalRun
     eval_run = EvalRun(
@@ -105,7 +114,10 @@ async def create_eval_run(
         if not benchmarks:
             raise HTTPException(
                 status_code=400,
-                detail="No benchmark tasks found. Run scripts/seed_benchmark_tasks.py first.",
+                detail=(
+                    "No benchmark tasks found. "
+                    "Run scripts/seed_benchmark_tasks.py first."
+                ),
             )
         for version_id in [body.version_a_id, body.version_b_id]:
             for benchmark in benchmarks:
@@ -116,11 +128,14 @@ async def create_eval_run(
                     status="pending",
                 ))
     else:
-        # task_template: each version runs once (version content = task description)
+        # task_template: each version runs once
         # Validate both versions exist
         for v_id in [body.version_a_id, body.version_b_id]:
             if not await session.get(PromptVersion, v_id):
-                raise HTTPException(status_code=404, detail=f"PromptVersion {v_id} not found")
+                raise HTTPException(
+                    status_code=404,
+                    detail=f"PromptVersion {v_id} not found",
+                )
         for version_id in [body.version_a_id, body.version_b_id]:
             session.add(EvalRunItem(
                 eval_run_id=eval_run.id,
@@ -177,14 +192,15 @@ async def get_eval_run(
     if not eval_run:
         raise HTTPException(status_code=404, detail="EvalRun not found")
 
-    # Fetch items with benchmark titles
     items_result = await session.execute(
         select(EvalRunItem).where(EvalRunItem.eval_run_id == eval_run_id)
     )
     items = items_result.scalars().all()
 
-    # Fetch benchmark titles in one query (task_template items have no benchmark_task_id)
-    benchmark_ids = list({item.benchmark_task_id for item in items if item.benchmark_task_id})
+    # Benchmark titles
+    benchmark_ids = list(
+        {item.benchmark_task_id for item in items if item.benchmark_task_id}
+    )
     titles: dict[UUID, str] = {}
     if benchmark_ids:
         bq = await session.execute(
@@ -192,6 +208,27 @@ async def get_eval_run(
         )
         for b in bq.scalars().all():
             titles[b.id] = b.title
+
+    # Fetch tool call names + final summaries for each item that has a run_id
+    run_ids = [item.run_id for item in items if item.run_id]
+    tool_names_by_run: dict[UUID, list[str]] = {}
+    final_summary_by_run: dict[UUID, str] = {}
+
+    if run_ids:
+        tc_result = await session.execute(
+            select(ToolCall)
+            .where(ToolCall.run_id.in_(run_ids))
+            .order_by(ToolCall.started_at)
+        )
+        for tc in tc_result.scalars().all():
+            tool_names_by_run.setdefault(tc.run_id, []).append(tc.tool_name)
+
+        ar_result = await session.execute(
+            select(AgentRun).where(AgentRun.id.in_(run_ids))
+        )
+        for ar in ar_result.scalars().all():
+            if ar.final_summary:
+                final_summary_by_run[ar.id] = ar.final_summary
 
     item_reads = [
         EvalRunItemRead(
@@ -208,6 +245,12 @@ async def get_eval_run(
             duration_seconds=item.duration_seconds,
             status=item.status,
             error=item.error,
+            tool_names=(
+                tool_names_by_run.get(item.run_id, []) if item.run_id else []
+            ),
+            final_summary=(
+                final_summary_by_run.get(item.run_id) if item.run_id else None
+            ),
         )
         for item in items
     ]
@@ -223,3 +266,15 @@ async def get_eval_run(
         completed_at=eval_run.completed_at,
         items=item_reads,
     )
+
+
+@router.delete("/runs/{eval_run_id}", status_code=204)
+async def delete_eval_run(
+    eval_run_id: UUID, session: AsyncSession = Depends(get_session)
+):
+    eval_run = await session.get(EvalRun, eval_run_id)
+    if not eval_run:
+        raise HTTPException(status_code=404, detail="EvalRun not found")
+    await session.delete(eval_run)
+    await session.commit()
+    return Response(status_code=204)

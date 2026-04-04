@@ -3,6 +3,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { useLocation, useNavigate } from 'react-router-dom'
 import {
   createTask,
+  deleteTask,
   getRun,
   getRunToolCalls,
   listApprovals,
@@ -12,7 +13,7 @@ import {
 } from '../api/client'
 import StatusBadge from '../components/StatusBadge'
 import ApprovalCard from '../components/ApprovalCard'
-import { PlayCircle, ChevronRight } from 'lucide-react'
+import { PlayCircle, ChevronRight, Trash2 } from 'lucide-react'
 import TaskResultPanel from '../components/TaskResultPanel'
 import type { RoleProfile } from '../types'
 
@@ -146,6 +147,14 @@ export default function AgentWorkspace() {
     [selectedTaskId, tasks],
   )
 
+  const deleteMutation = useMutation({
+    mutationFn: deleteTask,
+    onSuccess: (_, deletedId) => {
+      if (selectedTaskId === deletedId) setSelectedTaskId(null)
+      qc.invalidateQueries({ queryKey: ['tasks'] })
+    },
+  })
+
   const createMutation = useMutation({
     mutationFn: async () => {
       const task = await createTask({
@@ -266,7 +275,7 @@ export default function AgentWorkspace() {
                       {task.role_profile.split('_').join(' ')} · {new Date(task.created_at).toLocaleString()}
                     </p>
                   </div>
-                  <div className="flex items-center gap-3">
+                  <div className="flex items-center gap-2">
                     <StatusBadge status={task.status} />
                     <button
                       onClick={event => {
@@ -276,6 +285,18 @@ export default function AgentWorkspace() {
                       className="text-gray-400 hover:text-white"
                     >
                       <ChevronRight size={16} />
+                    </button>
+                    <button
+                      onClick={event => {
+                        event.stopPropagation()
+                        if (confirm(`Delete "${task.title}"?`)) {
+                          deleteMutation.mutate(task.id)
+                        }
+                      }}
+                      className="text-gray-600 hover:text-red-400 transition-colors"
+                      title="Delete task"
+                    >
+                      <Trash2 size={14} />
                     </button>
                   </div>
                 </div>

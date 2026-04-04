@@ -3,8 +3,10 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer,
 } from 'recharts'
+import { Trash2, ChevronDown, ChevronRight } from 'lucide-react'
 import {
   createEvalRun,
+  deleteEvalRun,
   getEvalRun,
   listBenchmarkTasks,
   listEvalRuns,
@@ -101,6 +103,8 @@ function buildTaskTemplateChartData(run: EvalRun, versionLabels: Record<string, 
 // ---------------------------------------------------------------------------
 
 function ItemCell({ item }: { item: EvalRunItem | undefined }) {
+  const [expanded, setExpanded] = useState(false)
+
   if (!item) return <td className="px-3 py-3 text-gray-600 text-xs">—</td>
   if (item.status === 'pending' || item.status === 'running') {
     return (
@@ -114,12 +118,12 @@ function ItemCell({ item }: { item: EvalRunItem | undefined }) {
   if (item.status === 'failed') {
     return (
       <td className="px-3 py-3 text-red-400 text-xs">
-        ❌ {item.error ? item.error.slice(0, 40) : 'failed'}
+        ❌ {item.error ? item.error.slice(0, 60) : 'failed'}
       </td>
     )
   }
   return (
-    <td className="px-3 py-3">
+    <td className="px-3 py-3 align-top">
       <div className="flex flex-col gap-0.5">
         <span className="text-green-400 text-xs font-medium">
           {item.task_completed ? '✅' : '⚠️'} {item.task_completed ? 'done' : 'incomplete'}
@@ -130,6 +134,34 @@ function ItemCell({ item }: { item: EvalRunItem | undefined }) {
         <span className="text-gray-500 text-xs">
           {num(item.final_summary_length)} chars · {item.duration_seconds?.toFixed(1) ?? '—'}s
         </span>
+
+        {/* Tool call sequence */}
+        {item.tool_names.length > 0 && (
+          <div className="mt-1 flex flex-wrap gap-1">
+            {item.tool_names.map((name, i) => (
+              <span key={i} className="text-[10px] bg-gray-800 text-blue-300 px-1.5 py-0.5 rounded font-mono">
+                {i + 1}. {name}
+              </span>
+            ))}
+          </div>
+        )}
+
+        {/* Expandable summary */}
+        {item.final_summary && (
+          <button
+            type="button"
+            onClick={() => setExpanded(e => !e)}
+            className="mt-1 flex items-center gap-1 text-[10px] text-gray-500 hover:text-gray-300"
+          >
+            {expanded ? <ChevronDown size={10} /> : <ChevronRight size={10} />}
+            {expanded ? 'Hide summary' : 'Show summary'}
+          </button>
+        )}
+        {expanded && item.final_summary && (
+          <div className="mt-1 p-2 bg-gray-800 rounded text-[10px] text-gray-300 leading-relaxed max-w-xs whitespace-pre-wrap max-h-40 overflow-y-auto">
+            {item.final_summary}
+          </div>
+        )}
       </div>
     </td>
   )
@@ -367,6 +399,14 @@ export default function EvalPanel() {
     },
   })
 
+  const deleteMutation = useMutation({
+    mutationFn: deleteEvalRun,
+    onSuccess: (_, deletedId) => {
+      if (selectedRunId === deletedId) setSelectedRunId(null)
+      qc.invalidateQueries({ queryKey: ['eval-runs'] })
+    },
+  })
+
   const canRun = evalName.trim() && versionAId && versionBId && versionAId !== versionBId
   const runCount = evalType === 'role_prompt' ? benchmarks.length * 2 : 2
   const runLabel = evalType === 'role_prompt'
@@ -485,26 +525,42 @@ export default function EvalPanel() {
         ) : (
           <div className="divide-y divide-gray-800">
             {evalRuns.map(run => (
-              <button
+              <div
                 key={run.id}
-                type="button"
-                onClick={() => setSelectedRunId(selectedRunId === run.id ? null : run.id)}
-                className={`w-full text-left p-4 hover:bg-gray-800 transition-colors ${
+                className={`flex items-center gap-2 hover:bg-gray-800 transition-colors ${
                   selectedRunId === run.id ? 'bg-gray-800 border-l-2 border-blue-500' : ''
                 }`}
               >
-                <div className="flex items-center gap-2 flex-wrap">
-                  <span className="text-white text-sm">{run.name}</span>
-                  {statusBadge(run.status)}
-                  <span className="text-xs text-gray-600">
-                    {run.eval_type === 'task_template' ? 'task_template' : 'role_prompt'}
-                  </span>
-                </div>
-                <p className="text-gray-500 text-xs mt-1">
-                  {new Date(run.created_at).toLocaleString()}
-                  {run.completed_at && ` → ${new Date(run.completed_at).toLocaleString()}`}
-                </p>
-              </button>
+                <button
+                  type="button"
+                  onClick={() => setSelectedRunId(selectedRunId === run.id ? null : run.id)}
+                  className="flex-1 text-left p-4 min-w-0"
+                >
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <span className="text-white text-sm">{run.name}</span>
+                    {statusBadge(run.status)}
+                    <span className="text-xs text-gray-600">
+                      {run.eval_type === 'task_template' ? 'task_template' : 'role_prompt'}
+                    </span>
+                  </div>
+                  <p className="text-gray-500 text-xs mt-1">
+                    {new Date(run.created_at).toLocaleString()}
+                    {run.completed_at && ` → ${new Date(run.completed_at).toLocaleString()}`}
+                  </p>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (confirm(`Delete eval run "${run.name}"?`)) {
+                      deleteMutation.mutate(run.id)
+                    }
+                  }}
+                  className="mr-3 text-gray-600 hover:text-red-400 transition-colors flex-shrink-0"
+                  title="Delete eval run"
+                >
+                  <Trash2 size={14} />
+                </button>
+              </div>
             ))}
           </div>
         )}

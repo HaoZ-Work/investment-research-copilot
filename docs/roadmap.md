@@ -38,6 +38,7 @@
 - `demo_prices` 已改为启动时从 Yahoo Finance 拉取真实 MSFT/AAPL/GOOGL 日线数据，不再随机生成
 - 写操作工具已接入 ApprovalRequest 机制，审批通过/拒绝后 AgentOrchestrator 自动注入决策摘要消息，LLM 正确续跑完成任务；ToolCall 状态从 `blocked` 同步更新为 `approved`/`rejected`
 - DB 工具已大幅扩充（共 13 个）：`list_tables`、`describe_table`、`list_tickers`、`query_db`（exploration）；`get_price_stats`、`check_data_freshness`、`get_missing_dates`、`detect_price_anomalies`、`compare_tickers`（analysis）；`insert_price_data`、`update_price_data`、`delete_prices`、`backfill_market_data`（write，需审批）—— demo_prices 实现完整 CRUD + 外部行情写回
+- `query_db` Tool Guardrails 已实现基础版：SELECT-only、`QUERYABLE_TABLES` 表白名单、危险 SQL 关键字拦截、最多 100 行截断、返回 `policy=query_db_guardrail_v1` 和 `scope=read:<tables>` 审计标记；`describe_table` 对表名做正则白名单校验，内部表只返回 schema 不返回 sample rows
 - 审批通过后执行真实 SQL：`_execute_approved_write` 支持 insert / update / delete / backfill 四种操作，`_to_date()` 处理 asyncpg date 类型兼容
 - Agent loop 最大迭代次数从 10 提升至 20；审批等待移至内层轮询，不消耗 LLM 迭代次数；迭代上限到达时正确标记为 `failed` 而非 `completed`
 - 测试工程化已完成一版主链路闭环：46 个后端 pytest 集成测试覆盖 DB 工具安全守卫、`_execute_approved_write` 四种操作、RAG 检索、approval 状态机、agent loop 全分支；10 个前端 vitest 测试覆盖 ApprovalCard 组件所有交互场景；新增 3 条 Playwright E2E 覆盖 Workspace、Approval、Knowledge Docs、Data Catalog 主流程；后端新增 `e2e-mock` deterministic provider，避免 E2E 依赖真实 LLM 输出波动；conftest.py 通过 SQLAlchemy event listener 解决 SQLite / JSONB 兼容问题
@@ -49,7 +50,7 @@
 
 ### 仍需优先补齐的 JD 关键能力
 
-- **工具安全治理**：`query_db` 从 SELECT-only 进一步升级到表/字段白名单、危险 SQL 关键字拦截、action scope 分级和审计说明
+- **工具安全治理进阶项**：基础 SQL Guardrails 和写工具审批门控已完成；如继续加强，可在 `query_db` 上补字段级白名单、SQL AST parser 校验、可配置 action scope policy，并把 tool scope 规则产品化展示
 - **Pipeline Catalog / Lineage / Run Status**：在当前 `dataset_catalog` 之上补 pipeline 元数据、上游/下游血缘、最近运行状态、SLA/freshness 风险
 - **作品集包装材料**：补 demo script、架构讲解稿、英文项目 bullet，并持续更新 `jd-mapping.md`
 
@@ -405,7 +406,7 @@ V1 阶段单 Agent + Role-based Prompt + 显式阶段就够用：
 - 治理与安全
   - RBAC / action scope
   - 危险工具分级
-  - `query_db` 表白名单、字段白名单、危险 SQL 拦截
+  - `query_db` 已有表白名单和危险 SQL 拦截；后续补字段级白名单、SQL AST parser 校验和可配置 action scope
   - 写操作/部署操作强制审批
   - 审计日志
   - 禁止 repo 内提交 secrets

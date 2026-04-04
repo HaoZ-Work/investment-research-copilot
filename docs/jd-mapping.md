@@ -105,7 +105,7 @@
 | 能力点 | 实现位置 | 可验证方式 |
 |--------|----------|------------|
 | 数据建模 | 10 张表（tasks / agent_runs / tool_calls / approval_requests / prompt_templates / prompt_versions / demo_prices / dataset_catalog / knowledge_documents / knowledge_chunks） | `app/db/migrations/001_init.sql` |
-| 只读 SQL | `query_db(sql)` — SELECT-only 守卫，最多 100 行，支持自由 SQL | 提交 SQL 查询任务 |
+| 只读 SQL + Guardrails | `query_db(sql)` — SELECT-only、`QUERYABLE_TABLES` 表白名单、危险 SQL 关键字拦截、最多 100 行截断、`policy/scope` 审计标记 | 提交合法/非法 SQL 查询任务 |
 | 数据新鲜度监控 | `check_data_freshness(table)` — fresh/stale 判断，stale 阈值可配 | DB tool 调用结果 |
 | 时序缺口检测 | `get_missing_dates(ticker, start, end)` — 工作日缺口 + 覆盖率 % | 数据工程师 Task Template |
 | 异常值检测 | `detect_price_anomalies(ticker, days, z)` — Z-score 超阈值日期 | DB tool 调用结果 |
@@ -173,14 +173,14 @@
 | 能力点 | 实现位置 | 可验证方式 |
 |--------|----------|------------|
 | 写操作强制门控 | `REQUIRES_APPROVAL` 集合 + `WriteToolError` 机制 — 高风险操作 100% 阻断 | 任何写操作均触发审批 |
-| SQL 注入防护 | `query_db` SELECT-only 守卫；`describe_table` 正则白名单校验表名 | 尝试非 SELECT 语句 |
+| SQL 注入防护 | `query_db` SELECT-only + `QUERYABLE_TABLES` 表白名单 + 危险 SQL 关键字拦截 + `policy/scope` 审计标记；`describe_table` 正则白名单校验表名，内部表仅允许 schema inspection、不返回 sample rows | 尝试非 SELECT 语句、查询非白名单表、查询内部审计表、传入非法表名 |
 | 审计追踪 | 每个 ToolCall / ApprovalRequest 全程记录（input/output/status/decided_by/decided_at） | Run Detail Tool Timeline |
 | Prompt 版本审计 | Run 绑定实际使用的 Prompt Version ID，可事后追溯 | `AgentRun.prompt_version_id` |
 | 决策留存 | `ApprovalRequest.decided_by` + `decided_at` — 审批人和时间永久记录 | `approval_requests` 表 |
 
 ### 仍待补强
 
-- 将 `query_db` 从 SELECT-only 升级为 **表白名单 + 字段白名单 + 危险 SQL 关键字拦截 + action scope 审计说明**
+- 基础 Tool Guardrails 已完成；如继续加强，可将 `query_db` 从“表级白名单 + 关键词拦截”进一步升级到 **字段级白名单、SQL AST parser 校验、可配置 action scope policy**
 
 ---
 
@@ -211,5 +211,5 @@
 | P0 ✅ | Run Replay + Prompt/RAG Evaluation | 直接对应 JD 的 LLMOps、Prompt Engineering、RAG 质量评测，能证明不是一次性 demo | `benchmark_tasks` / `eval_runs` / `eval_run_items` + Eval Benchmark UI（含 role_prompt / task_template 双模式、比较表格、BarChart）已完成 |
 | P0 ✅ | pytest + Playwright 测试闭环 | JD 明确要求单元/集成/E2E 测试能力；46 个后端 pytest、10 个前端 vitest、3 条 Playwright E2E 已完成；`e2e-mock` provider 让 UI/审批/状态流转测试可确定性复现 | 后续可接入 CI 并继续扩展 Run Detail / Prompt Eval E2E |
 | P1 | Pipeline Catalog / Lineage / Run Status | 把 Data Catalog 从“表画像”升级到“数据生产链路治理”，更像企业数据平台 | `pipeline_catalog` / `pipeline_runs` / lineage edges + UI |
-| P1 | Tool Guardrails 强化 | 体现企业 AI 系统安全治理能力，避免“Agent 可自由跑 SQL”印象 | 表/字段白名单、危险 SQL 拦截、action scope 分级 |
+| P1 △ | Tool Guardrails 进阶强化 | 基础 SQL Guardrails 和审批门控已完成；进一步做字段级白名单、AST 级 SQL 校验和可配置 action scope policy，会更接近企业级治理平台 | 字段级白名单、SQL AST parser、tool scope policy 配置化 |
 | P2 | Demo Script + 英文项目叙事 | 方便面试快速讲清架构、亮点、取舍和 trade-offs | `docs/demo-script.md` + README/JD Mapping 英文摘要 |

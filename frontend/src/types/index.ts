@@ -169,6 +169,8 @@ export interface EvalRunItem {
   duration_seconds: number | null
   status: 'pending' | 'running' | 'completed' | 'failed'
   error: string | null
+  tool_names: string[]
+  final_summary: string | null
 }
 
 export interface EvalRun {

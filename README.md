@@ -63,7 +63,7 @@
   - `get_dataset_catalog(table_name)`: 从共享 Data Catalog 语义层读取表业务说明、字段解释、freshness、ticker coverage、sample rows 和数据质量摘要
   - `describe_table(table_name)`: 返回表结构（列名/类型/nullable）、行数、最多 3 行 sample data
   - `list_tickers`: 列出 `demo_prices` 中所有 ticker 及日期范围和记录数
-  - `query_db(sql)`: 执行只读 SELECT，最多返回 100 行
+  - `query_db(sql)`: 执行只读 SELECT，最多返回 100 行；已内置表白名单、危险 SQL 关键字拦截、`policy/scope` 审计标记
 
   DB 分析类（只读）：
   - `get_price_stats(ticker, days)`: 统计摘要 — avg_return、volatility、max_drawdown、total_pnl、price_change_pct
@@ -131,7 +131,7 @@ V1 默认角色是 `financial_researcher`，同时保留 `financial_data_enginee
   - 汇总工具结果并生成 Final Summary
 
 - **Tool / MCP 负责具体执行**
-  - `query_db` 负责真正执行只读 SQL
+  - `query_db` 负责真正执行只读 SQL，并在 Tool 层先做 SELECT-only、表白名单、危险 SQL 关键字拦截和 `policy/scope` 标注
   - `fetch_market_data` 负责请求外部行情接口并解析返回数据
   - `retrieve_docs` / `check_copilot_k8s_status` / `check_k8s_status` / `check_github_status` 负责访问对应系统或 mock / graceful fallback
 
