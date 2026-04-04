@@ -2,12 +2,14 @@ import { useEffect, useMemo, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   createKnowledgeDocument,
+  deleteKnowledgeDocument,
   listKnowledgeDocuments,
   publishKnowledgeDocument,
   reindexKnowledgeDocuments,
   searchKnowledge,
   updateKnowledgeDocument,
 } from '../api/client'
+import { Trash2 } from 'lucide-react'
 import MarkdownRenderer from '../components/MarkdownRenderer'
 import type { KnowledgeSearchHit, RoleProfile } from '../types'
 
@@ -123,6 +125,14 @@ export default function KnowledgeDocs() {
     },
   })
 
+  const deleteMutation = useMutation({
+    mutationFn: (documentId: string) => deleteKnowledgeDocument(documentId),
+    onSuccess: async () => {
+      setSelectedDocId(null)
+      await qc.invalidateQueries({ queryKey: ['knowledge-documents'] })
+    },
+  })
+
   const searchMutation = useMutation({
     mutationFn: () => searchKnowledge({
       query: searchQuery,
@@ -210,24 +220,37 @@ export default function KnowledgeDocs() {
             ) : (
               <div className="divide-y divide-gray-800">
                 {documents.map(document => (
-                  <button
+                  <div
                     key={document.id}
-                    type="button"
-                    onClick={() => setSelectedDocId(document.id)}
-                    className={`w-full text-left p-4 hover:bg-gray-800 transition ${
+                    className={`group relative p-4 hover:bg-gray-800 transition cursor-pointer ${
                       selectedDocument?.id === document.id ? 'bg-gray-800 border-l-2 border-blue-500' : ''
                     }`}
+                    onClick={() => setSelectedDocId(document.id)}
                   >
                     <div className="flex items-center justify-between gap-3">
                       <p className="text-white text-sm font-medium truncate">{document.title}</p>
-                      <span className={`text-xs px-2 py-0.5 rounded ${
-                        document.status === 'published'
-                          ? 'bg-green-900 text-green-300'
-                          : 'bg-gray-700 text-gray-300'
-                      }`}
-                      >
-                        {document.status}
-                      </span>
+                      <div className="flex items-center gap-2 shrink-0">
+                        <span className={`text-xs px-2 py-0.5 rounded ${
+                          document.status === 'published'
+                            ? 'bg-green-900 text-green-300'
+                            : 'bg-gray-700 text-gray-300'
+                        }`}>
+                          {document.status}
+                        </span>
+                        <button
+                          type="button"
+                          title="Delete document"
+                          onClick={e => {
+                            e.stopPropagation()
+                            if (window.confirm(`Delete "${document.title}"?`)) {
+                              deleteMutation.mutate(document.id)
+                            }
+                          }}
+                          className="opacity-0 group-hover:opacity-100 p-1 rounded text-gray-500 hover:text-red-400 hover:bg-gray-700 transition"
+                        >
+                          <Trash2 size={13} />
+                        </button>
+                      </div>
                     </div>
                     <p className="text-gray-500 text-xs mt-1">
                       {document.role_profile.split('_').join(' ')} · {document.knowledge_scope}
@@ -235,7 +258,67 @@ export default function KnowledgeDocs() {
                     <p className="text-gray-600 text-xs mt-2">
                       updated {new Date(document.updated_at).toLocaleString()}
                     </p>
-                  </button>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+          <div className="bg-gray-900 border border-gray-700 rounded-lg p-4 space-y-3">
+            <div className="flex items-center justify-between">
+              <div>
+                <h2 className="text-white font-semibold text-sm">RAG Search Test</h2>
+                <p className="text-xs text-gray-500 mt-0.5">Inspect which chunks are retrieved and their similarity scores.</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => searchMutation.mutate()}
+                disabled={!searchQuery.trim() || searchMutation.isPending}
+                className="px-3 py-1.5 bg-gray-800 hover:bg-gray-700 text-white rounded text-xs font-medium disabled:opacity-50 shrink-0"
+              >
+                {searchMutation.isPending ? 'Searching...' : 'Search'}
+              </button>
+            </div>
+            {searchEmbeddingLabel && (
+              <p className="text-xs text-gray-500">Embedding index: {searchEmbeddingLabel}</p>
+            )}
+            <input
+              value={searchQuery}
+              onChange={event => setSearchQuery(event.target.value)}
+              placeholder="Ask a knowledge question..."
+              className="w-full bg-gray-800 border border-gray-600 rounded px-3 py-2 text-white text-sm focus:outline-none focus:border-blue-500"
+            />
+            <select
+              value={searchScope}
+              onChange={event => setSearchScope(event.target.value)}
+              className="w-full bg-gray-800 border border-gray-600 rounded px-3 py-2 text-white text-sm"
+            >
+              <option value="">All scopes</option>
+              {KNOWLEDGE_SCOPES.map(scope => (
+                <option key={scope} value={scope}>{scope}</option>
+              ))}
+            </select>
+            {searchHits.length === 0 ? (
+              <p className="text-sm text-gray-500">Run a search to inspect retrieved chunks and scores for the selected role.</p>
+            ) : (
+              <div className="space-y-2 max-h-[480px] overflow-y-auto pr-1">
+                {searchHits.map(hit => (
+                  <div
+                    key={`${hit.document_id}-${hit.chunk_index}`}
+                    className="rounded border border-gray-800 bg-gray-950 p-3"
+                  >
+                    <div className="flex items-center justify-between gap-2 mb-1">
+                      <p className="text-xs text-white font-medium truncate">{hit.document_title}</p>
+                      <span className="text-xs text-blue-300 font-mono shrink-0">
+                        {hit.score.toFixed(4)}
+                      </span>
+                    </div>
+                    <p className="text-xs text-gray-500 mb-2">
+                      {hit.knowledge_scope} · chunk {hit.chunk_index}
+                    </p>
+                    <p className="text-xs text-gray-300 whitespace-pre-wrap leading-relaxed line-clamp-4">
+                      {hit.chunk_text}
+                    </p>
+                  </div>
                 ))}
               </div>
             )}
@@ -266,144 +349,108 @@ export default function KnowledgeDocs() {
               </div>
             </div>
 
-            <input
-              value={draft.title}
-              onChange={event => setDraft(prev => ({ ...prev, title: event.target.value }))}
-              placeholder="Document title..."
-              className="w-full bg-gray-800 border border-gray-600 rounded px-3 py-2 text-white text-sm focus:outline-none focus:border-blue-500"
-            />
-
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-              <select
-                value={draft.role_profile}
-                onChange={event => setDraft(prev => ({
-                  ...prev,
-                  role_profile: event.target.value as RoleProfile,
-                }))}
-                className="bg-gray-800 border border-gray-600 rounded px-3 py-2 text-white text-sm"
-              >
-                {ROLE_OPTIONS.map(role => (
-                  <option key={role.value} value={role.value}>{role.label}</option>
-                ))}
-              </select>
-              <select
-                value={draft.knowledge_scope}
-                onChange={event => setDraft(prev => ({
-                  ...prev,
-                  knowledge_scope: event.target.value,
-                }))}
-                className="bg-gray-800 border border-gray-600 rounded px-3 py-2 text-white text-sm"
-              >
-                {KNOWLEDGE_SCOPES.map(scope => (
-                  <option key={scope} value={scope}>{scope}</option>
-                ))}
-              </select>
-              <select
-                value={draft.status}
-                onChange={event => setDraft(prev => ({
-                  ...prev,
-                  status: event.target.value as 'draft' | 'published',
-                }))}
-                className="bg-gray-800 border border-gray-600 rounded px-3 py-2 text-white text-sm"
-              >
-                <option value="draft">draft</option>
-                <option value="published">published</option>
-              </select>
-            </div>
-
-            <input
-              value={draft.tagsText}
-              onChange={event => setDraft(prev => ({ ...prev, tagsText: event.target.value }))}
-              placeholder="Tags, comma separated"
-              className="w-full bg-gray-800 border border-gray-600 rounded px-3 py-2 text-white text-sm focus:outline-none focus:border-blue-500"
-            />
-
-            <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-              <textarea
-                value={draft.content_md}
-                onChange={event => setDraft(prev => ({
-                  ...prev,
-                  content_md: event.target.value,
-                }))}
-                rows={18}
-                placeholder="Write Markdown knowledge content..."
-                className="w-full bg-gray-950 border border-gray-700 rounded px-4 py-3 text-gray-100 text-sm resize-y min-h-[420px] focus:outline-none focus:border-blue-500"
-              />
-              <div className="bg-gray-950 border border-gray-700 rounded p-4 min-h-[420px] overflow-auto">
-                {draft.content_md.trim() ? (
-                  <MarkdownRenderer content={draft.content_md} />
-                ) : (
-                  <p className="text-sm text-gray-500">Markdown preview will appear here.</p>
-                )}
-              </div>
-            </div>
-          </div>
-
-          <div className="bg-gray-900 border border-gray-700 rounded-lg p-5 space-y-4">
-            <div className="flex items-center justify-between">
-              <h2 className="text-white font-semibold text-sm">RAG Search Test</h2>
-              <button
-                type="button"
-                onClick={() => searchMutation.mutate()}
-                disabled={!searchQuery.trim() || searchMutation.isPending}
-                className="px-3 py-2 bg-gray-800 hover:bg-gray-700 text-white rounded text-xs font-medium disabled:opacity-50"
-              >
-                {searchMutation.isPending ? 'Searching...' : 'Search'}
-              </button>
-            </div>
-            {searchEmbeddingLabel && (
-              <p className="text-xs text-gray-500">
-                Embedding index: {searchEmbeddingLabel}
-              </p>
-            )}
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+            <div>
+              <label className="block text-xs font-medium text-gray-400 mb-1">Title</label>
               <input
-                value={searchQuery}
-                onChange={event => setSearchQuery(event.target.value)}
-                placeholder="Ask a knowledge question..."
-                className="md:col-span-2 bg-gray-800 border border-gray-600 rounded px-3 py-2 text-white text-sm focus:outline-none focus:border-blue-500"
+                value={draft.title}
+                onChange={event => setDraft(prev => ({ ...prev, title: event.target.value }))}
+                placeholder="Document title..."
+                className="w-full bg-gray-800 border border-gray-600 rounded px-3 py-2 text-white text-sm focus:outline-none focus:border-blue-500"
               />
-              <select
-                value={searchScope}
-                onChange={event => setSearchScope(event.target.value)}
-                className="bg-gray-800 border border-gray-600 rounded px-3 py-2 text-white text-sm"
-              >
-                <option value="">All scopes</option>
-                {KNOWLEDGE_SCOPES.map(scope => (
-                  <option key={scope} value={scope}>{scope}</option>
-                ))}
-              </select>
+              <p className="text-xs text-gray-600 mt-1">Used as the document heading in RAG search results. Also prepended to each chunk during embedding — a descriptive title improves retrieval accuracy.</p>
             </div>
-            {searchHits.length === 0 ? (
-              <p className="text-sm text-gray-500">
-                Run a search to inspect retrieved chunks and scores for the selected role.
-              </p>
-            ) : (
-              <div className="space-y-3">
-                {searchHits.map(hit => (
-                  <div
-                    key={`${hit.document_id}-${hit.chunk_index}`}
-                    className="rounded border border-gray-800 bg-gray-950 p-4"
-                  >
-                    <div className="flex items-center justify-between gap-3 mb-2">
-                      <p className="text-sm text-white font-medium">{hit.document_title}</p>
-                      <span className="text-xs text-blue-300 font-mono">
-                        score {hit.score.toFixed(4)}
-                      </span>
-                    </div>
-                    <p className="text-xs text-gray-500 mb-3">
-                      {hit.role_profile.split('_').join(' ')} · {hit.knowledge_scope} · chunk {hit.chunk_index}
-                    </p>
-                    <p className="text-sm text-gray-200 whitespace-pre-wrap leading-relaxed">
-                      {hit.chunk_text}
-                    </p>
-                  </div>
-                ))}
+
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+              <div>
+                <label className="block text-xs font-medium text-gray-400 mb-1">Role Profile</label>
+                <select
+                  value={draft.role_profile}
+                  onChange={event => setDraft(prev => ({
+                    ...prev,
+                    role_profile: event.target.value as RoleProfile,
+                  }))}
+                  className="w-full bg-gray-800 border border-gray-600 rounded px-3 py-2 text-white text-sm"
+                >
+                  {ROLE_OPTIONS.map(role => (
+                    <option key={role.value} value={role.value}>{role.label}</option>
+                  ))}
+                </select>
+                <p className="text-xs text-gray-600 mt-1">Only agents running under this role can retrieve this document. Prevents knowledge from leaking across roles.</p>
               </div>
-            )}
+              <div>
+                <label className="block text-xs font-medium text-gray-400 mb-1">Knowledge Scope</label>
+                <select
+                  value={draft.knowledge_scope}
+                  onChange={event => setDraft(prev => ({
+                    ...prev,
+                    knowledge_scope: event.target.value,
+                  }))}
+                  className="w-full bg-gray-800 border border-gray-600 rounded px-3 py-2 text-white text-sm"
+                >
+                  {KNOWLEDGE_SCOPES.map(scope => (
+                    <option key={scope} value={scope}>{scope}</option>
+                  ))}
+                </select>
+                <p className="text-xs text-gray-600 mt-1">Sub-category within a role. The agent can narrow retrieval to a specific scope (e.g. only SOPs, only templates).</p>
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-gray-400 mb-1">Status</label>
+                <select
+                  value={draft.status}
+                  onChange={event => setDraft(prev => ({
+                    ...prev,
+                    status: event.target.value as 'draft' | 'published',
+                  }))}
+                  className="w-full bg-gray-800 border border-gray-600 rounded px-3 py-2 text-white text-sm"
+                >
+                  <option value="draft">draft</option>
+                  <option value="published">published</option>
+                </select>
+                <p className="text-xs text-gray-600 mt-1">Draft: saved but not indexed. Published: chunks are embedded into the vector store and immediately available to the agent.</p>
+              </div>
+            </div>
+
+            <div>
+              <label className="block text-xs font-medium text-gray-400 mb-1">Tags</label>
+              <input
+                value={draft.tagsText}
+                onChange={event => setDraft(prev => ({ ...prev, tagsText: event.target.value }))}
+                placeholder="e.g. returns, volatility, memo"
+                className="w-full bg-gray-800 border border-gray-600 rounded px-3 py-2 text-white text-sm focus:outline-none focus:border-blue-500"
+              />
+              <p className="text-xs text-gray-600 mt-1">Comma-separated keywords for human reference. Not used in vector retrieval — descriptive labels only.</p>
+            </div>
+
+            <div>
+              <div className="grid grid-cols-2 gap-1 mb-1">
+                <label className="text-xs font-medium text-gray-400">Content (Markdown)</label>
+                <label className="text-xs font-medium text-gray-400">Preview</label>
+              </div>
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                <textarea
+                  value={draft.content_md}
+                  onChange={event => setDraft(prev => ({
+                    ...prev,
+                    content_md: event.target.value,
+                  }))}
+                  rows={18}
+                  placeholder="Write Markdown knowledge content..."
+                  className="w-full bg-gray-950 border border-gray-700 rounded px-4 py-3 text-gray-100 text-sm resize-y min-h-[420px] focus:outline-none focus:border-blue-500"
+                />
+                <div className="bg-gray-950 border border-gray-700 rounded p-4 min-h-[420px] overflow-auto">
+                  {draft.content_md.trim() ? (
+                    <MarkdownRenderer content={draft.content_md} />
+                  ) : (
+                    <p className="text-sm text-gray-500">Markdown preview will appear here.</p>
+                  )}
+                </div>
+              </div>
+            </div>
           </div>
+
         </div>
       </div>
+
     </div>
   )
 }

@@ -29,6 +29,12 @@ function ProviderSelector() {
 
   const active = providers.find(p => p.active)
 
+  // Hide from selector: embedding providers (not LLMs) and e2e-mock (test-only, selected via API)
+  const HIDDEN = new Set(['api-proxy-embedding', 'e2e-mock'])
+
+  // Providers that exist but cannot be selected right now
+  const SELECTABLE_DISABLED = new Set(['api-proxy-claude'])
+
   const LABEL: Record<string, string> = {
     'api-proxy-google': 'Gemini',
     'api-proxy-claude': 'Claude',
@@ -41,24 +47,35 @@ function ProviderSelector() {
     'api-proxy-gpt': 'bg-green-700',
   }
 
+  const TOOLTIP: Record<string, string> = {
+    'api-proxy-claude': 'Claude is currently unavailable — API key not active',
+  }
+
+  const visible = providers.filter(p => !HIDDEN.has(p.name))
+
   return (
     <div className="flex items-center gap-1 ml-auto">
       <span className="text-gray-500 text-xs mr-1">Model:</span>
-      {providers.map(p => (
-        <button
-          key={p.name}
-          onClick={() => mutation.mutate(p.name)}
-          disabled={p.active || mutation.isPending}
-          className={`px-3 py-1 rounded text-xs font-medium transition-colors ${
-            p.active
-              ? `${COLOR[p.name] ?? 'bg-gray-600'} text-white`
-              : 'bg-gray-800 text-gray-400 hover:text-white hover:bg-gray-700'
-          }`}
-          title={p.model}
-        >
-          {LABEL[p.name] ?? p.display_name}
-        </button>
-      ))}
+      {visible.map(p => {
+        const isSelectDisabled = SELECTABLE_DISABLED.has(p.name)
+        return (
+          <button
+            key={p.name}
+            onClick={() => !isSelectDisabled && mutation.mutate(p.name)}
+            disabled={p.active || mutation.isPending || isSelectDisabled}
+            title={TOOLTIP[p.name] ?? p.model}
+            className={`px-3 py-1 rounded text-xs font-medium transition-colors ${
+              p.active
+                ? `${COLOR[p.name] ?? 'bg-gray-600'} text-white`
+                : isSelectDisabled
+                ? 'bg-gray-800 text-gray-600 opacity-50 cursor-not-allowed'
+                : 'bg-gray-800 text-gray-400 hover:text-white hover:bg-gray-700'
+            }`}
+          >
+            {LABEL[p.name] ?? p.display_name}
+          </button>
+        )
+      })}
       {active && (
         <span className="text-gray-600 text-xs ml-1 font-mono hidden sm:inline">
           {active.model}

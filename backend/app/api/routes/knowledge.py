@@ -11,6 +11,7 @@ from app.knowledge.service import rebuild_document_chunks, reindex_all_documents
 from app.models.knowledge import (
     KNOWLEDGE_STATUS_DRAFT,
     KNOWLEDGE_STATUS_PUBLISHED,
+    KnowledgeChunk,
     KnowledgeDocument,
     KnowledgeDocumentCreate,
     KnowledgeDocumentRead,
@@ -119,6 +120,25 @@ async def publish_document(
     await session.refresh(document)
     await rebuild_document_chunks(session, document)
     return document
+
+
+@router.delete("/docs/{document_id}", status_code=204)
+async def delete_document(
+    document_id: UUID,
+    session: AsyncSession = Depends(get_session),
+):
+    document = await session.get(KnowledgeDocument, document_id)
+    if not document:
+        raise HTTPException(status_code=404, detail="Document not found")
+
+    chunks_result = await session.execute(
+        select(KnowledgeChunk).where(KnowledgeChunk.document_id == document_id)
+    )
+    for chunk in chunks_result.scalars().all():
+        await session.delete(chunk)
+
+    await session.delete(document)
+    await session.commit()
 
 
 @router.post("/reindex")

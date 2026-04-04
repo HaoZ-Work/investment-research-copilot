@@ -33,6 +33,9 @@ export const getTask = (id: string) =>
 export const runTask = (taskId: string) =>
   api.post<AgentRun>(`/tasks/${taskId}/run`).then(r => r.data)
 
+export const deleteTask = (taskId: string) =>
+  api.delete(`/tasks/${taskId}`)
+
 // Runs
 export const getRun = (runId: string) =>
   api.get<AgentRun>(`/runs/${runId}`)
@@ -137,6 +140,9 @@ export const updateKnowledgeDocument = (
 export const publishKnowledgeDocument = (documentId: string) =>
   api.post<KnowledgeDocument>(`/knowledge/docs/${documentId}/publish`).then(r => r.data)
 
+export const deleteKnowledgeDocument = (documentId: string) =>
+  api.delete(`/knowledge/docs/${documentId}`)
+
 export const reindexKnowledgeDocuments = () =>
   api.post<{ status: string; chunk_count: number }>('/knowledge/reindex').then(r => r.data)
 
@@ -163,3 +169,6 @@ export const listEvalRuns = () =>
 
 export const getEvalRun = (id: string) =>
   api.get<EvalRun>(`/eval/runs/${id}`).then(r => r.data)
+
+export const deleteEvalRun = (id: string) =>
+  api.delete(`/eval/runs/${id}`)

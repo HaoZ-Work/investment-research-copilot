@@ -18,10 +18,10 @@ test('publishes a knowledge document, searches it, and pre-fills a catalog task'
   await page.getByPlaceholder('Document title...').fill(docTitle)
   await page.getByPlaceholder('Write Markdown knowledge content...').fill(docBody)
   await page.getByRole('button', { name: 'Save' }).click()
-  await expect(page.getByRole('button', { name: new RegExp(docTitle) })).toBeVisible()
+  await expect(page.getByText(docTitle).first()).toBeVisible()
 
   await page.getByRole('button', { name: 'Publish & Reindex' }).click()
-  await expect(page.getByRole('button', { name: new RegExp(docTitle) })).toBeVisible()
+  await expect(page.getByText(docTitle).first()).toBeVisible()
 
   await page.getByPlaceholder('Ask a knowledge question...').fill('Playwright retrieval guidance')
   await page.getByRole('button', { name: 'Search', exact: true }).click()
