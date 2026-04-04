@@ -18,6 +18,80 @@ from app.tools.write_tool_error import WriteToolError
 
 _TABLE_NAME_RE = re.compile(r"^[a-zA-Z0-9_]+$")
 
+# ---------------------------------------------------------------------------
+# Tool Guardrails — query_db security policy
+# ---------------------------------------------------------------------------
+
+# Tables the agent is allowed to SELECT from via query_db.
+# Internal operational tables (prompt_versions, agent_runs, approval_requests,
+# etc.) are intentionally excluded — they contain system internals and audit
+# trails that the LLM should not be able to read directly.
+QUERYABLE_TABLES: frozenset[str] = frozenset({
+    "demo_prices",
+    "dataset_catalog",
+    "knowledge_documents",
+    "knowledge_chunks",
+    "benchmark_tasks",
+})
+
+# SQL keywords that are never permitted, even inside a SELECT.
+# Covers: DML writes, DDL, privilege escalation, dangerous PG functions,
+# system catalog access, and sleep/timing attacks.
+_BLOCKED_KEYWORDS: tuple[str, ...] = (
+    "DROP", "TRUNCATE", "DELETE", "UPDATE", "INSERT",
+    "CREATE", "ALTER", "GRANT", "REVOKE",
+    "EXECUTE", "EXEC", "CALL",
+    "PG_SLEEP", "PG_READ_FILE", "PG_WRITE_FILE", "PG_STAT_FILE",
+    "PG_LS_DIR", "PG_EXEC", "COPY",
+    "INFORMATION_SCHEMA", "PG_CATALOG",
+    "INTO OUTFILE", "LOAD_FILE",
+)
+
+# Regex to extract bare table names after FROM / JOIN keywords.
+_FROM_RE = re.compile(
+    r"\b(?:FROM|JOIN)\s+([a-zA-Z0-9_]+)", re.IGNORECASE
+)
+
+
+def _check_query_guardrails(sql: str) -> str | None:
+    """
+    Validate a SQL string against the query_db security policy.
+
+    Returns an error string if the query is rejected, or None if allowed.
+    Checks (in order):
+      1. Must start with SELECT
+      2. No blocked keywords (case-insensitive, whole-word)
+      3. All referenced tables must be in QUERYABLE_TABLES
+    """
+    stripped = sql.strip()
+    upper = stripped.upper()
+
+    # 1. SELECT-only enforcement
+    if not upper.startswith("SELECT"):
+        return "Only SELECT statements are permitted."
+
+    # 2. Blocked keyword scan — whole-word match to avoid false positives
+    for kw in _BLOCKED_KEYWORDS:
+        pattern = r"\b" + re.escape(kw) + r"\b"
+        if re.search(pattern, upper):
+            return (
+                f"Query contains forbidden keyword '{kw}'. "
+                "Only read-only SELECT on approved tables is allowed."
+            )
+
+    # 3. Table whitelist — extract all FROM/JOIN targets
+    referenced = {m.group(1).lower() for m in _FROM_RE.finditer(stripped)}
+    blocked_tables = referenced - {t.lower() for t in QUERYABLE_TABLES}
+    if blocked_tables:
+        return (
+            f"Access denied: table(s) {sorted(blocked_tables)} are not in "
+            f"the queryable whitelist. Allowed tables: "
+            f"{sorted(QUERYABLE_TABLES)}."
+        )
+
+    return None  # all checks passed
+
+
 # Tables → (date column, stale threshold in days)
 _FRESHNESS_CONFIG: dict[str, tuple[str, int]] = {
     "demo_prices": ("date", 3),
@@ -109,11 +183,19 @@ async def list_tables(**_: object) -> dict:
 
 
 async def describe_table(table_name: str) -> dict:
-    """Describe a table: columns, types, row count, and 3 sample rows."""
+    """
+    Describe a table: columns, types, row count, and 3 sample rows.
+
+    Schema inspection is allowed for all tables (structural metadata only).
+    Row data is included only for tables in QUERYABLE_TABLES; internal
+    tables show schema but no sample rows.
+    """
     try:
         tbl = _safe_table(table_name)
     except ValueError as e:
         return {"error": str(e)}
+
+    is_queryable = tbl in QUERYABLE_TABLES
 
     col_sql = (
         "SELECT column_name, data_type, is_nullable, column_default "
@@ -139,16 +221,24 @@ async def describe_table(table_name: str) -> dict:
             ]
             count_result = await session.execute(text(count_sql))
             row_count = count_result.scalar()
-            sample_result = await session.execute(text(sample_sql))
-            sample_rows = [
-                _ser(dict(r._mapping)) for r in sample_result
-            ]
+            # Sample rows only for queryable (non-internal) tables
+            if is_queryable:
+                sample_result = await session.execute(text(sample_sql))
+                sample_rows = [_ser(dict(r._mapping)) for r in sample_result]
+            else:
+                sample_rows = []
 
         return {
             "table": tbl,
             "columns": columns,
             "row_count": row_count,
             "sample": sample_rows,
+            "queryable": is_queryable,
+            "note": (
+                None if is_queryable
+                else "Schema inspection only — row data restricted for "
+                     "internal tables. Use query_db on approved tables."
+            ),
         }
     except Exception as exc:
         return {"error": str(exc), "table": table_name}
@@ -179,10 +269,30 @@ async def list_tickers(**_: object) -> dict:
 
 
 async def query_db(sql: str) -> dict:
-    """Execute a read-only SQL SELECT query. Returns at most 100 rows."""
-    stripped = sql.strip().upper()
-    if not stripped.startswith("SELECT"):
-        raise WriteToolError("write_db", {"sql": sql})
+    """
+    Execute a read-only SQL SELECT query. Returns at most 100 rows.
+
+    Security policy (enforced by _check_query_guardrails):
+    - SELECT only — any other statement is rejected
+    - Blocked keywords: DROP, TRUNCATE, DELETE, UPDATE, INSERT, CREATE,
+      ALTER, GRANT, REVOKE, EXECUTE, COPY, PG_SLEEP, PG_READ_FILE, etc.
+    - Table whitelist: only QUERYABLE_TABLES may be referenced in
+      FROM / JOIN clauses; internal tables (agent_runs, approval_requests,
+      prompt_versions, …) are blocked
+    """
+    error = _check_query_guardrails(sql)
+    if error:
+        return {
+            "error": error,
+            "rows": [],
+            "scope": "blocked",
+            "policy": "query_db_guardrail_v1",
+        }
+
+    # Extract tables for scope annotation
+    referenced_tables = sorted(
+        {m.group(1).lower() for m in _FROM_RE.finditer(sql)}
+    )
 
     try:
         async with AsyncSessionLocal() as session:
@@ -195,9 +305,11 @@ async def query_db(sql: str) -> dict:
                 "count": len(serialised[:100]),
                 "total": len(serialised),
                 "truncated": truncated,
+                "scope": f"read:{','.join(referenced_tables)}",
+                "policy": "query_db_guardrail_v1",
             }
     except Exception as exc:
-        return {"error": str(exc), "rows": []}
+        return {"error": str(exc), "rows": [], "scope": "error"}
 
 
 # ---------------------------------------------------------------------------

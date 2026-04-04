@@ -54,10 +54,11 @@ async def test_write_tools_are_in_requires_approval_set():
 
 @pytest.mark.asyncio
 async def test_query_db_rejects_non_select():
-    """query_db must reject non-SELECT SQL."""
-    from app.tools.mcp_client import WriteToolError
-    with pytest.raises(WriteToolError):
-        await call_tool("query_db", {"sql": "DELETE FROM demo_prices"})
+    """query_db guardrail rejects non-SELECT SQL and returns an error dict."""
+    result = await call_tool("query_db", {"sql": "DELETE FROM demo_prices"})
+    assert "error" in result
+    assert result.get("scope") == "blocked"
+    assert result.get("policy") == "query_db_guardrail_v1"
 
 
 @pytest.mark.asyncio
