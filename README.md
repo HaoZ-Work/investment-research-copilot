@@ -50,7 +50,7 @@
   - 自动记录每次工具调用 ToolCall
   - 只读工具直接执行，写操作工具进入人工审批
 
-- **工具能力（共 18 个）**
+- **工具能力（共 21 个）**
 
   DB 探索类（只读）：
   - `list_tables`: 列出数据库所有表
@@ -66,14 +66,17 @@
   - `detect_price_anomalies(ticker, days, z_threshold)`: 收益率异常值检测（Z-score 超阈值的日期）
   - `compare_tickers(tickers, days)`: 多 ticker 对比 — Pearson 相关矩阵 + 各 ticker 核心统计
 
-  DB 写操作（需人工审批）：
-  - `insert_price_data(ticker, date, close, ...)`: 写入价格记录，触发审批流程
-  - `delete_prices(ticker, before_date)`: 删除价格记录，触发审批流程
+  DB 写操作（需人工审批，审批通过后真正执行 SQL）：
+  - `insert_price_data(ticker, date, close, ...)`: 写入单行价格记录，触发审批流程
+  - `update_price_data(ticker, date, close?, returns?, pnl?)`: 修正已有价格记录（close/returns/pnl 任意组合），触发审批流程；典型用法：`detect_price_anomalies` 发现异常后定点修复
+  - `delete_prices(ticker, before_date?)`: 删除价格记录，触发审批流程
+  - `backfill_market_data(ticker, days)`: 从 Yahoo Finance 批量拉取行情并一次性写入 `demo_prices`，触发审批流程
 
   外部工具：
-  - `fetch_market_data(ticker, days)`: 当本地库里没有对应 ticker 行情时，从 Yahoo Finance 拉取最近日线数据并返回结构化结果
+  - `fetch_market_data(ticker, days)`: 从 Yahoo Finance 拉取最近日线数据并返回结构化结果（只读，不写库）
   - `retrieve_docs(query)`: 优先从内置 Knowledge Docs 的 pgvector chunk embedding 索引检索文档/SOP/runbook，并返回 sources；如果知识库无命中且未配置 Memex，则回退 mock
   - `check_github_status(repo)`: GitHub 状态检查；未配置 token 时返回 mock 结果
+  - `check_copilot_k8s_status()`: 只读检查本地 `investment-copilot-demo` namespace 下 Copilot 自身的 backend/frontend/postgres pod、service、PVC、warning events 和 backend `/health`；在非 k3s 环境下会优雅返回 `k8s_unavailable`
   - `check_k8s_status(namespace)`: K8s 状态检查；未配置 Memex 时返回 mock 结果
 
   高风险写操作（需人工审批）：
@@ -122,7 +125,7 @@ V1 默认角色是 `financial_researcher`，同时保留 `financial_data_enginee
 - **Tool / MCP 负责具体执行**
   - `query_db` 负责真正执行只读 SQL
   - `fetch_market_data` 负责请求外部行情接口并解析返回数据
-  - `retrieve_docs` / `check_k8s_status` / `check_github_status` 负责访问对应系统或 mock
+  - `retrieve_docs` / `check_copilot_k8s_status` / `check_k8s_status` / `check_github_status` 负责访问对应系统或 mock / graceful fallback
 
 当前 `fetch_market_data` 先放在后端本地 tool adapter 里实现，架构归属上属于 **Tool/MCP 层能力**。后续如果要拆成独立 MCP server，可以在不大改 Agent 决策逻辑的前提下迁移。
 
@@ -133,7 +136,7 @@ V1 默认角色是 `financial_researcher`，同时保留 `financial_data_enginee
 - 暂时只有一个 `AgentOrchestrator`，不是多 Agent 架构
 - Tool Policy 不按角色拆分，仍然是只读工具直接执行、写操作进入审批
 - `financial_researcher` 默认聚焦研究报告、收益对比、趋势解释和数据 caveat，不主动检查 GitHub/CI/K8s
-- `financial_data_engineer` 默认聚焦数据新鲜度、ticker coverage、schema/fallback 验证和受控修复建议
+- `financial_data_engineer` 默认聚焦数据新鲜度、ticker coverage、schema/fallback 验证和受控修复建议；如果用户明确要求 Copilot 平台自检，会优先调用 `check_copilot_k8s_status`
 
 ## 本地启动
 
@@ -183,6 +186,18 @@ Compose 启动时后端会按顺序执行：
 
 LLM provider 配置会从宿主机只读挂载到容器内 `/providers/providers.local.json`，默认宿主机路径由 `.env.example` 里的 `LLM_PROVIDERS_FILE_HOST` 控制。
 
+### 4. 本地 k3s 部署（Copilot Self-Check Demo）
+
+仓库已新增 [deploy/k8s](deploy/k8s) manifests，用于把这个 Copilot 部署到本机 k3s 的 `investment-copilot-demo` namespace。
+
+这个部署形态的重点不是引入一套泛运维平台故事，而是展示：
+
+- Agent 的 Tool Layer 可以接入真实 K8s 运维工具
+- `check_copilot_k8s_status` 只检查 Copilot 自己的 namespace，权限是 namespace-scoped read-only RBAC
+- Data Engineer 可以运行 `Copilot k3s self-check` 任务，把 pod/service/PVC/event/health probe 结果整理成 Markdown 诊断报告
+
+详细 YAML 和 apply 步骤见 [deploy/k8s/README.md](deploy/k8s/README.md)。
+
 ## 核心业务对象说明
 
 - **Task**
@@ -230,10 +245,11 @@ LLM provider 配置会从宿主机只读挂载到容器内 `/providers/providers
 
 - `retrieve_docs` 当前 V1 已使用 `pgvector` 向量检索，默认 embedding provider 是 `api-proxy-embedding / text-embedding-3-small`；如果该 provider 不可用会自动 fallback 到 `local_hashing / hashing-1536`，如果本地知识库无命中且未配置 Memex MCP，会回退 mock
 - `check_k8s_status` 在未配置 Memex MCP 时会返回 mock
+- `check_copilot_k8s_status` 只面向本地 k3s 部署自检；在 Docker Compose / 非集群运行环境里会返回 `k8s_unavailable`，这是预期的优雅降级行为
 - `check_github_status` 在未配置 `GITHUB_TOKEN` 时会返回 mock
 - 如果 Docker 环境里没有正确挂载 provider 配置文件，Agent LLM 调用会失败；当前 compose 默认从宿主机 `LLM_PROVIDERS_FILE_HOST` 只读挂载
-- `fetch_market_data` 目前是只读拉取并返回给 Agent 总结，暂时不会自动写回 `demo_prices`
-- 审批通过/拒绝后，`AgentOrchestrator` 会自动注入审批决策摘要消息，LLM 得知结果后继续完成任务；Agent loop 最大迭代次数为 20 次
+- `fetch_market_data` 只读拉取并返回数据给 Agent；如需持久化请让 Agent 调用 `backfill_market_data`（需审批）
+- 审批通过/拒绝后，`AgentOrchestrator` 会自动注入审批决策摘要消息，LLM 得知结果后继续完成任务；等待审批的 poll 不占用 Agent 迭代次数；Agent loop 最大 LLM 调用次数为 20 次；超限时 Run 标记为 `failed`
 - 前端 Run Detail 目前展示的是一次 Run 的执行结果，还没有做完整对话消息轨迹回放
 - Workspace 右侧结果图表会按 ticker 分开渲染；如果 SQL 返回多 ticker 混合行，会拆成多个单 ticker 图表，避免跨 ticker 锯齿连线
 - README 和 compose 中的 Tailscale IP 默认是当前机器 `100.104.253.32`，换机器后需要用 `tailscale ip -4` 更新 `TAILSCALE_HOST_IP`

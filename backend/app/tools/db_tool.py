@@ -469,8 +469,12 @@ async def compare_tickers(tickers: list[str], days: int = 30) -> dict:
                 "volatility": round(_std(rets), 6),
                 "max_drawdown": round(_max_drawdown(closes), 6),
                 "date_range": {
-                    "from": ticker_dates[sym][-1] if ticker_dates[sym] else None,
-                    "to": ticker_dates[sym][0] if ticker_dates[sym] else None,
+                    "from": (
+                        ticker_dates[sym][-1] if ticker_dates[sym] else None
+                    ),
+                    "to": (
+                        ticker_dates[sym][0] if ticker_dates[sym] else None
+                    ),
                 },
             }
 
@@ -533,5 +537,78 @@ async def delete_prices(
             "table": "demo_prices",
             "ticker": ticker.strip().upper(),
             "before_date": before_date,
+        },
+    )
+
+
+async def update_price_data(
+    ticker: str,
+    date: str,
+    close: float | None = None,
+    returns: float | None = None,
+    pnl: float | None = None,
+) -> dict:
+    """Update a price record in demo_prices. REQUIRES HUMAN APPROVAL."""
+    if close is None and returns is None and pnl is None:
+        return {
+            "error": "At least one of close, returns, pnl must be provided"
+        }
+    updates: dict = {}
+    if close is not None:
+        updates["close"] = close
+    if returns is not None:
+        updates["returns"] = returns
+    if pnl is not None:
+        updates["pnl"] = pnl
+    raise WriteToolError(
+        "write_db",
+        {
+            "operation": "update",
+            "table": "demo_prices",
+            "ticker": ticker.strip().upper(),
+            "date": date,
+            "updates": updates,
+        },
+    )
+
+
+async def backfill_market_data(ticker: str, days: int = 30) -> dict:
+    """
+    Fetch daily data from Yahoo Finance and write it into demo_prices.
+    REQUIRES HUMAN APPROVAL before the rows are inserted.
+    """
+    from app.tools.mcp_client import fetch_market_data
+
+    symbol = ticker.strip().upper()
+    days = max(1, min(days, 365))
+
+    result = await fetch_market_data(symbol, days)
+    if result.get("error"):
+        return {
+            "error": result["error"],
+            "ticker": symbol,
+            "rows_fetched": 0,
+        }
+
+    rows = result.get("rows", [])
+    if not rows:
+        return {
+            "error": "Yahoo Finance returned no rows",
+            "ticker": symbol,
+            "rows_fetched": 0,
+        }
+
+    # Normalise: ensure ticker field is present in every row
+    for row in rows:
+        row.setdefault("ticker", symbol)
+
+    raise WriteToolError(
+        "write_db",
+        {
+            "operation": "backfill",
+            "table": "demo_prices",
+            "ticker": symbol,
+            "rows": rows,
+            "count": len(rows),
         },
     )

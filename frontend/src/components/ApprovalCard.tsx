@@ -18,11 +18,17 @@ export default function ApprovalCard({ approval }: Props) {
   const approveMutation = useMutation({
     mutationFn: () => approveRequest(approval.id),
     onSuccess,
+    onError: (err: unknown) => {
+      console.error('Approve failed', err)
+    },
   })
 
   const rejectMutation = useMutation({
     mutationFn: () => rejectRequest(approval.id),
     onSuccess,
+    onError: (err: unknown) => {
+      console.error('Reject failed', err)
+    },
   })
 
   const isDecided = approval.status !== 'pending'
@@ -50,21 +56,30 @@ export default function ApprovalCard({ approval }: Props) {
       </pre>
 
       {!isDecided && (
-        <div className="flex gap-3 mt-3">
-          <button
-            onClick={() => approveMutation.mutate()}
-            disabled={approveMutation.isPending}
-            className="flex items-center gap-1 px-3 py-1.5 bg-green-700 hover:bg-green-600 text-white text-sm rounded disabled:opacity-50"
-          >
-            <CheckCircle size={14} /> Approve
-          </button>
-          <button
-            onClick={() => rejectMutation.mutate()}
-            disabled={rejectMutation.isPending}
-            className="flex items-center gap-1 px-3 py-1.5 bg-red-700 hover:bg-red-600 text-white text-sm rounded disabled:opacity-50"
-          >
-            <XCircle size={14} /> Reject
-          </button>
+        <div className="flex flex-col gap-2 mt-3">
+          <div className="flex gap-3">
+            <button
+              onClick={() => approveMutation.mutate()}
+              disabled={approveMutation.isPending || rejectMutation.isPending}
+              className="flex items-center gap-1 px-3 py-1.5 bg-green-700 hover:bg-green-600 text-white text-sm rounded disabled:opacity-50"
+            >
+              <CheckCircle size={14} />
+              {approveMutation.isPending ? 'Approving…' : 'Approve'}
+            </button>
+            <button
+              onClick={() => rejectMutation.mutate()}
+              disabled={approveMutation.isPending || rejectMutation.isPending}
+              className="flex items-center gap-1 px-3 py-1.5 bg-red-700 hover:bg-red-600 text-white text-sm rounded disabled:opacity-50"
+            >
+              <XCircle size={14} />
+              {rejectMutation.isPending ? 'Rejecting…' : 'Reject'}
+            </button>
+          </div>
+          {(approveMutation.isError || rejectMutation.isError) && (
+            <p className="text-red-400 text-xs">
+              Action failed — check backend logs.
+            </p>
+          )}
         </div>
       )}
     </div>

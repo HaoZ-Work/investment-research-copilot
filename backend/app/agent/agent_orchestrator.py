@@ -72,16 +72,23 @@ class AgentOrchestrator:
 
         for _ in range(_MAX_ITERATIONS):
             # ----------------------------------------------------------------
-            # Check run status before every iteration
+            # Wait for approval without consuming LLM iterations
             # ----------------------------------------------------------------
             async with AsyncSessionLocal() as session:
                 run = await session.get(AgentRun, UUID(run_id))
                 if not run:
                     return
-                if run.status == "awaiting_approval":
-                    was_awaiting = True
+                is_awaiting = run.status == "awaiting_approval"
+
+            if is_awaiting:
+                was_awaiting = True
+                # Poll until approved/rejected — does NOT count against iterations
+                for _ in range(120):  # max 6 minutes
                     await asyncio.sleep(3)
-                    continue
+                    async with AsyncSessionLocal() as session:
+                        run = await session.get(AgentRun, UUID(run_id))
+                        if not run or run.status != "awaiting_approval":
+                            break
 
             # ----------------------------------------------------------------
             # Just transitioned out of awaiting_approval — inject decisions
@@ -242,7 +249,7 @@ class AgentOrchestrator:
             else:
                 messages.extend(tool_results)
 
-        await self._complete_run(
+        await self._fail_run(
             run_id, "Agent reached maximum iteration limit."
         )
 

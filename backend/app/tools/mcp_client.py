@@ -11,6 +11,7 @@ from app.core.config import settings
 from app.knowledge.retrieval import retrieve_knowledge
 from app.services.catalog_service import get_dataset_catalog_profile
 from app.tools.db_tool import (
+    backfill_market_data,
     check_data_freshness,
     compare_tickers,
     delete_prices,
@@ -22,7 +23,9 @@ from app.tools.db_tool import (
     list_tables,
     list_tickers,
     query_db,
+    update_price_data,
 )
+from app.tools.k8s_tool import check_copilot_k8s_status
 from app.tools.write_tool_error import WriteToolError
 
 # Re-export so existing imports keep working
@@ -32,10 +35,12 @@ __all__ = [
     "WriteToolError",
     "call_tool",
     "check_data_freshness",
+    "check_copilot_k8s_status",
     "check_github_status",
     "check_k8s_status",
     "compare_tickers",
     "create_pr",
+    "backfill_market_data",
     "delete_prices",
     "describe_table",
     "detect_price_anomalies",
@@ -243,11 +248,14 @@ TOOL_REGISTRY: dict[str, Any] = {
     "compare_tickers": compare_tickers,
     # DB — write (require approval)
     "insert_price_data": insert_price_data,
+    "update_price_data": update_price_data,
     "delete_prices": delete_prices,
+    "backfill_market_data": backfill_market_data,
     # External / platform
     "retrieve_docs": retrieve_docs,
     "fetch_market_data": fetch_market_data,
     "check_github_status": check_github_status,
+    "check_copilot_k8s_status": check_copilot_k8s_status,
     "check_k8s_status": check_k8s_status,
     "write_code": write_code,
     "create_pr": create_pr,

@@ -289,6 +289,35 @@ TOOLS: list[dict] = [
     {
         "type": "function",
         "function": {
+            "name": "backfill_market_data",
+            "description": (
+                "Fetch daily OHLC data from Yahoo Finance for a ticker "
+                "and write it into demo_prices. Use this to persist "
+                "market data that was fetched but not yet stored. "
+                "REQUIRES HUMAN APPROVAL before rows are inserted."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "ticker": {
+                        "type": "string",
+                        "description": "Ticker symbol, e.g. NVDA",
+                    },
+                    "days": {
+                        "type": "integer",
+                        "description": (
+                            "Number of recent trading days to fetch "
+                            "and insert (default 30, max 365)"
+                        ),
+                    },
+                },
+                "required": ["ticker"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
             "name": "insert_price_data",
             "description": (
                 "Insert a price record into demo_prices. "
@@ -319,6 +348,44 @@ TOOLS: list[dict] = [
                     },
                 },
                 "required": ["ticker", "date", "close"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "update_price_data",
+            "description": (
+                "Update an existing price record in demo_prices for a "
+                "specific ticker and date. Use to correct anomalous values "
+                "identified by detect_price_anomalies. "
+                "REQUIRES HUMAN APPROVAL before execution."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "ticker": {
+                        "type": "string",
+                        "description": "Stock ticker symbol",
+                    },
+                    "date": {
+                        "type": "string",
+                        "description": "Trading date in ISO format YYYY-MM-DD",
+                    },
+                    "close": {
+                        "type": "number",
+                        "description": "Corrected closing price",
+                    },
+                    "returns": {
+                        "type": "number",
+                        "description": "Corrected daily return",
+                    },
+                    "pnl": {
+                        "type": "number",
+                        "description": "Corrected cumulative PnL",
+                    },
+                },
+                "required": ["ticker", "date"],
             },
         },
     },
@@ -369,7 +436,7 @@ TOOLS: list[dict] = [
                     },
                     "days": {
                         "type": "integer",
-                        "description": "Number of recent trading days to return",
+                        "description": "Number of recent trading days",
                         "default": 30,
                     },
                 },
@@ -396,6 +463,23 @@ TOOLS: list[dict] = [
                     },
                 },
                 "required": ["repo"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "check_copilot_k8s_status",
+            "description": (
+                "Inspect only the local Investment Research Copilot "
+                "deployment namespace in Kubernetes. Returns pod, service, "
+                "PVC, warning event, backend /health, and overall status "
+                "for the copilot app itself."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {},
+                "required": [],
             },
         },
     },

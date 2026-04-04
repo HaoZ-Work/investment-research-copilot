@@ -49,20 +49,24 @@
 │  │                         │                                   │   │
 │  │  ┌──────────────────────▼──────────────────────────────┐    │   │
 │  │  │          MCP Tool Execution Layer                   │    │   │
-│  │  │  TOOL_REGISTRY (19 tools)                           │    │   │
+│  │  │  TOOL_REGISTRY (21 tools)                           │    │   │
 │  │  │                                                     │    │   │
-│  │  │  DB 探索    │ DB 分析        │ DB 写（需审批）        │    │   │
+│  │  │  DB 探索    │ DB 分析        │ DB 写（需审批→真执行）  │    │   │
 │  │  │  list_tables│ get_price_stats│ insert_price_data     │    │   │
-│  │  │  get_dataset│ check_data_   │ delete_prices          │    │   │
-│  │  │   _catalog  │   freshness   │                        │    │   │
-│  │  │  describe_  │ get_missing_  │ 平台写（需审批）        │    │   │
-│  │  │    table    │   dates       │ write_code             │    │   │
-│  │  │  list_      │ detect_price_ │ create_pr              │    │   │
-│  │  │    tickers  │   anomalies   │ trigger_deploy         │    │   │
-│  │  │             │ compare_      │                        │    │   │
-│  │  │             │   tickers     │ 外部工具（只读）         │    │   │
+│  │  │  get_dataset│ check_data_   │ update_price_data      │    │   │
+│  │  │   _catalog  │   freshness   │ delete_prices          │    │   │
+│  │  │  describe_  │ get_missing_  │ backfill_market_data   │    │   │
+│  │  │    table    │   dates       │                        │    │   │
+│  │  │  list_      │ detect_price_ │ 平台写（需审批）        │    │   │
+│  │  │    tickers  │   anomalies   │ write_code             │    │   │
+│  │  │  query_db   │ compare_      │ create_pr              │    │   │
+│  │  │             │   tickers     │ trigger_deploy         │    │   │
+│  │  │             │               │                        │    │   │
+│  │  │             │               │ 外部工具（只读）         │    │   │
 │  │  │             │               │ fetch_market_data      │    │   │
 │  │  │             │               │ check_github_status    │    │   │
+│  │  │             │               │ check_copilot_k8s_     │    │   │
+│  │  │             │               │   status               │    │   │
 │  │  │             │               │ check_k8s_status       │    │   │
 │  │  │             │               │ retrieve_docs          │    │   │
 │  │  └──────────────────────┬──────────────────────────────┘    │   │
@@ -147,9 +151,10 @@ POST /tasks/{id}/run → 创建 AgentRun，后台异步启动 AgentOrchestrator
 │         记录 ToolCall(status=blocked)          │
 │         run.status = awaiting_approval        │
 │                                               │
-│  4. [等待] 轮询 run.status == awaiting_approval│
+│  4. [等待] 独立 poll 循环等待审批（不占 LLM 迭代）│
 │                                               │
 │  5. 用户在前端 approve/reject                  │
+│     → approvals.py 执行真实 SQL（write_db）   │
 │     → ToolCall.status = approved/rejected     │
 │     → run.status = running                   │
 │                                               │
@@ -158,6 +163,7 @@ POST /tasks/{id}/run → 创建 AgentRun，后台异步启动 AgentOrchestrator
 │                                               │
 │  7. finish_reason=stop → _complete_run        │
 │     记录 final_summary                        │
+│     超迭代上限 → _fail_run (status=failed)    │
 └───────────────────────────────────────────────┘
         │
         ▼
@@ -187,7 +193,7 @@ REQUIRES_APPROVAL = {
     │
     └─ run.status = awaiting_approval
             │
-            ├─ 用户 approve → ToolCall(approved) → run = running
+            ├─ 用户 approve → 执行真实 SQL → ToolCall(approved) → run = running
             └─ 用户 reject  → ToolCall(rejected) → run = running
                     │
                     └─ LLM 收到决策摘要 → 继续完成任务
@@ -195,7 +201,7 @@ REQUIRES_APPROVAL = {
 
 ---
 
-## 工具体系（19 个）
+## 工具体系（20 个）
 
 ### DB 探索类（只读）
 | 工具 | 功能 |
@@ -215,11 +221,13 @@ REQUIRES_APPROVAL = {
 | `detect_price_anomalies(ticker, days, z)` | 收益率异常值（Z-score 超阈值） |
 | `compare_tickers(tickers, days)` | Pearson 相关矩阵 + 多 ticker 核心统计 |
 
-### DB 写操作（需人工审批）
+### DB 写操作（需人工审批，审批通过后真正执行 SQL）
 | 工具 | 功能 |
 |------|------|
-| `insert_price_data(ticker, date, close, ...)` | 写入价格记录 |
-| `delete_prices(ticker, before_date)` | 删除价格记录 |
+| `insert_price_data(ticker, date, close, ...)` | 写入单行价格记录 |
+| `update_price_data(ticker, date, close?, returns?, pnl?)` | 修正已有价格记录，任意字段组合 |
+| `delete_prices(ticker, before_date?)` | 删除价格记录 |
+| `backfill_market_data(ticker, days)` | Yahoo Finance 批量拉取并写入 demo_prices |
 
 ### 外部工具（只读）
 | 工具 | 功能 |
@@ -227,6 +235,7 @@ REQUIRES_APPROVAL = {
 | `fetch_market_data(ticker, days)` | Yahoo Finance 日线行情拉取 |
 | `retrieve_docs(query)` | pgvector RAG 知识文档检索 |
 | `check_github_status(repo)` | GitHub PR / CI 状态 |
+| `check_copilot_k8s_status()` | 仅检查本地 Copilot namespace 的 pod/service/PVC/events/backend health，自检工具，namespace-scoped read-only |
 | `check_k8s_status(namespace)` | K8s Pod 健康状态 |
 
 ### 平台写操作（需人工审批）

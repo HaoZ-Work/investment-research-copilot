@@ -1,8 +1,9 @@
-from datetime import datetime
-from typing import List
+from datetime import date, datetime
+from typing import Any, List
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException
+from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlmodel import select
 
@@ -18,6 +19,83 @@ from app.models.agent_run import (
 router = APIRouter()
 
 
+async def _execute_approved_write(
+    payload: dict[str, Any], session: AsyncSession
+) -> None:
+    """Execute the actual SQL for an approved write_db operation."""
+    operation = payload.get("operation")
+
+    def _to_date(v: Any) -> date:
+        return date.fromisoformat(v) if isinstance(v, str) else v
+
+    _INSERT_SQL = text(
+        "INSERT INTO demo_prices (date, ticker, close, returns, pnl) "
+        "VALUES (:date, :ticker, :close, :returns, :pnl) "
+        "ON CONFLICT (date, ticker) DO NOTHING"
+    )
+
+    if operation == "insert":
+        await session.execute(
+            _INSERT_SQL,
+            {
+                "date": _to_date(payload["date"]),
+                "ticker": payload["ticker"],
+                "close": payload["close"],
+                "returns": payload.get("returns", 0.0),
+                "pnl": payload.get("pnl", 0.0),
+            },
+        )
+
+    elif operation == "delete":
+        if payload.get("before_date"):
+            await session.execute(
+                text(
+                    "DELETE FROM demo_prices "
+                    "WHERE ticker = :ticker AND date < :before_date"
+                ),
+                {
+                    "ticker": payload["ticker"],
+                    "before_date": _to_date(payload["before_date"]),
+                },
+            )
+        else:
+            await session.execute(
+                text("DELETE FROM demo_prices WHERE ticker = :ticker"),
+                {"ticker": payload["ticker"]},
+            )
+
+    elif operation == "update":
+        updates = payload.get("updates", {})
+        if not updates:
+            return
+        set_clauses = ", ".join(f"{col} = :{col}" for col in updates)
+        params: dict[str, Any] = {
+            "ticker": payload["ticker"],
+            "date": _to_date(payload["date"]),
+            **{k: float(v) for k, v in updates.items()},
+        }
+        await session.execute(
+            text(
+                f"UPDATE demo_prices SET {set_clauses} "
+                "WHERE ticker = :ticker AND date = :date"
+            ),
+            params,
+        )
+
+    elif operation == "backfill":
+        for row in payload.get("rows", []):
+            await session.execute(
+                _INSERT_SQL,
+                {
+                    "date": _to_date(row["date"]),
+                    "ticker": row["ticker"],
+                    "close": row["close"],
+                    "returns": row.get("returns", 0.0),
+                    "pnl": row.get("pnl", 0.0),
+                },
+            )
+
+
 async def _finalise_approval(
     req: ApprovalRequest,
     session: AsyncSession,
@@ -29,6 +107,10 @@ async def _finalise_approval(
         if tool_call and tool_call.status == "blocked":
             tool_call.status = req.status  # "approved" | "rejected"
             session.add(tool_call)
+
+    # Execute the actual write when approved
+    if req.status == "approved" and req.action_type == "write_db":
+        await _execute_approved_write(req.payload or {}, session)
 
     # Resume run when no more pending approvals remain
     still_pending = await session.execute(
