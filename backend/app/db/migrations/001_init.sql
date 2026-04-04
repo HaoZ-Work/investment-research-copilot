@@ -161,3 +161,40 @@ CREATE INDEX IF NOT EXISTS idx_knowledge_chunks_role_scope ON knowledge_chunks(r
 CREATE INDEX IF NOT EXISTS idx_knowledge_chunks_embedding_meta ON knowledge_chunks(embedding_provider, embedding_model);
 CREATE INDEX IF NOT EXISTS idx_knowledge_chunks_embedding_hnsw
 ON knowledge_chunks USING hnsw (embedding vector_cosine_ops);
+
+-- Prompt Eval benchmark tables
+CREATE TABLE IF NOT EXISTS benchmark_tasks (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    title TEXT NOT NULL,
+    input_text TEXT NOT NULL,
+    role_profile TEXT NOT NULL DEFAULT 'financial_researcher',
+    notes TEXT,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS eval_runs (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    name TEXT NOT NULL,
+    version_a_id UUID NOT NULL REFERENCES prompt_versions(id),
+    version_b_id UUID NOT NULL REFERENCES prompt_versions(id),
+    status TEXT NOT NULL DEFAULT 'pending',
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    completed_at TIMESTAMPTZ
+);
+
+CREATE TABLE IF NOT EXISTS eval_run_items (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    eval_run_id UUID NOT NULL REFERENCES eval_runs(id) ON DELETE CASCADE,
+    benchmark_task_id UUID NOT NULL REFERENCES benchmark_tasks(id),
+    prompt_version_id UUID NOT NULL REFERENCES prompt_versions(id),
+    run_id UUID REFERENCES agent_runs(id),
+    tool_call_count INT,
+    tool_success_rate FLOAT,
+    final_summary_length INT,
+    task_completed BOOLEAN,
+    duration_seconds FLOAT,
+    status TEXT NOT NULL DEFAULT 'pending',
+    error TEXT
+);
+
+CREATE INDEX IF NOT EXISTS idx_eval_run_items_eval_run_id ON eval_run_items(eval_run_id);

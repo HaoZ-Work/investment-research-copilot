@@ -22,8 +22,9 @@ from sqlmodel import select  # noqa: F401 — kept for future use
 
 from app.db.database import AsyncSessionLocal
 from app.models.agent_run import AgentRun, ApprovalRequest, ToolCall
+from app.models.prompt import PromptVersion
 from app.models.task import Task
-from app.prompts import resolve_prompt_for_role
+from app.prompts import DEFAULT_ROLE_PROFILE, PromptResolution, resolve_prompt_for_role
 from app.services import llm_provider
 from app.tools.mcp_client import REQUIRES_APPROVAL, WriteToolError, call_tool
 
@@ -33,7 +34,11 @@ _MAX_ITERATIONS = 20
 
 
 class AgentOrchestrator:
-    async def run(self, run_id: str) -> None:
+    async def run(
+        self,
+        run_id: str,
+        force_prompt_version_id: str | None = None,
+    ) -> None:
         async with AsyncSessionLocal() as session:
             run = await session.get(AgentRun, UUID(run_id))
             if not run:
@@ -44,10 +49,29 @@ class AgentOrchestrator:
                 logger.error("Task for run %s not found", run_id)
                 return
 
-            prompt_resolution = await resolve_prompt_for_role(
-                session=session,
-                role_profile=task.role_profile,
-            )
+            if force_prompt_version_id:
+                version = await session.get(
+                    PromptVersion, UUID(force_prompt_version_id)
+                )
+                if version:
+                    prompt_resolution = PromptResolution(
+                        role_profile=task.role_profile or DEFAULT_ROLE_PROFILE,
+                        prompt_version_id=version.id,
+                        system_prompt=version.content,
+                    )
+                else:
+                    logger.warning(
+                        "force_prompt_version_id %s not found, falling back",
+                        force_prompt_version_id,
+                    )
+                    prompt_resolution = await resolve_prompt_for_role(
+                        session=session, role_profile=task.role_profile
+                    )
+            else:
+                prompt_resolution = await resolve_prompt_for_role(
+                    session=session,
+                    role_profile=task.role_profile,
+                )
 
             run.prompt_version_id = prompt_resolution.prompt_version_id
             run.rendered_prompt = prompt_resolution.system_prompt

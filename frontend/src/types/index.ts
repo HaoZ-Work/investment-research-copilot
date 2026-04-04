@@ -145,6 +145,43 @@ export interface TickerCoverage {
   anomaly_count: number | null
 }
 
+// Prompt Eval
+export interface BenchmarkTask {
+  id: string
+  title: string
+  input_text: string
+  role_profile: string
+  notes: string | null
+  created_at: string
+}
+
+export interface EvalRunItem {
+  id: string
+  eval_run_id: string
+  benchmark_task_id: string
+  benchmark_task_title?: string
+  prompt_version_id: string
+  run_id: string | null
+  tool_call_count: number | null
+  tool_success_rate: number | null
+  final_summary_length: number | null
+  task_completed: boolean | null
+  duration_seconds: number | null
+  status: 'pending' | 'running' | 'completed' | 'failed'
+  error: string | null
+}
+
+export interface EvalRun {
+  id: string
+  name: string
+  version_a_id: string
+  version_b_id: string
+  status: 'pending' | 'running' | 'completed' | 'failed'
+  created_at: string
+  completed_at: string | null
+  items: EvalRunItem[]
+}
+
 export interface DatasetProfile {
   table_name: string
   display_name: string

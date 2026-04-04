@@ -1,9 +1,11 @@
 import axios from 'axios'
 import type {
   Task, AgentRun, ToolCall, ApprovalRequest,
+  BenchmarkTask,
   DemoPrice,
   DatasetCatalogSummary,
   DatasetProfile,
+  EvalRun,
   KnowledgeDocument,
   KnowledgeSearchResponse,
   PromptKind,
@@ -144,3 +146,19 @@ export const searchKnowledge = (data: {
   knowledge_scope?: string | null
   top_k?: number
 }) => api.post<KnowledgeSearchResponse>('/knowledge/search', data).then(r => r.data)
+
+// Prompt Eval
+export const listBenchmarkTasks = () =>
+  api.get<BenchmarkTask[]>('/eval/benchmark-tasks').then(r => r.data)
+
+export const createEvalRun = (data: {
+  name: string
+  version_a_id: string
+  version_b_id: string
+}) => api.post<EvalRun>('/eval/runs', data).then(r => r.data)
+
+export const listEvalRuns = () =>
+  api.get<EvalRun[]>('/eval/runs').then(r => r.data)
+
+export const getEvalRun = (id: string) =>
+  api.get<EvalRun>(`/eval/runs/${id}`).then(r => r.data)

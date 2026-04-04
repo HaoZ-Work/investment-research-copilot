@@ -7,9 +7,12 @@ import {
   getPromptVersions,
   listPromptTemplates,
 } from '../api/client'
+import EvalPanel from '../components/EvalPanel'
 import type { PromptKind, PromptTemplate, RoleProfile } from '../types'
 
-const PROMPT_TABS: Array<{ value: PromptKind; label: string; helper: string }> = [
+type ActiveSection = PromptKind | 'eval'
+
+const PROMPT_TABS: Array<{ value: ActiveSection; label: string; helper: string }> = [
   {
     value: 'role_prompt',
     label: 'Role Prompts',
@@ -20,6 +23,11 @@ const PROMPT_TABS: Array<{ value: PromptKind; label: string; helper: string }> =
     label: 'Task Templates',
     helper: 'Reusable task instructions shown in Workspace to reduce repeated manual input.',
   },
+  {
+    value: 'eval',
+    label: 'Eval Benchmark',
+    helper: 'Run fixed benchmark tasks against two prompt versions and compare tool-call metrics.',
+  },
 ]
 
 const ROLE_OPTIONS: Array<{ value: RoleProfile; label: string }> = [
@@ -28,7 +36,8 @@ const ROLE_OPTIONS: Array<{ value: RoleProfile; label: string }> = [
 ]
 
 export default function PromptRegistry() {
-  const [promptKind, setPromptKind] = useState<PromptKind>('role_prompt')
+  const [activeSection, setActiveSection] = useState<ActiveSection>('role_prompt')
+  const promptKind = activeSection === 'eval' ? 'role_prompt' : activeSection as PromptKind
   const [roleProfile, setRoleProfile] = useState<RoleProfile>('financial_researcher')
   const [selectedTemplateId, setSelectedTemplateId] = useState<string | null>(null)
   const [newTemplateName, setNewTemplateName] = useState('')
@@ -126,9 +135,9 @@ export default function PromptRegistry() {
             <button
               key={tab.value}
               type="button"
-              onClick={() => setPromptKind(tab.value)}
+              onClick={() => setActiveSection(tab.value)}
               className={`rounded px-3 py-2 text-sm font-medium transition ${
-                promptKind === tab.value
+                activeSection === tab.value
                   ? 'bg-blue-600 text-white'
                   : 'bg-gray-800 text-gray-300 hover:bg-gray-700'
               }`}
@@ -138,27 +147,32 @@ export default function PromptRegistry() {
           ))}
         </div>
         <p className="text-xs text-gray-500">
-          {PROMPT_TABS.find(tab => tab.value === promptKind)?.helper}
+          {PROMPT_TABS.find(tab => tab.value === activeSection)?.helper}
         </p>
-        <div className="flex flex-wrap gap-2">
-          {ROLE_OPTIONS.map(role => (
-            <button
-              key={role.value}
-              type="button"
-              onClick={() => setRoleProfile(role.value)}
-              className={`rounded border px-3 py-2 text-xs font-medium transition ${
-                roleProfile === role.value
-                  ? 'border-blue-500 bg-blue-500/10 text-white'
-                  : 'border-gray-700 bg-gray-800 text-gray-300 hover:border-gray-500'
-              }`}
-            >
-              {role.label}
-            </button>
-          ))}
-        </div>
+        {activeSection !== 'eval' && (
+          <div className="flex flex-wrap gap-2">
+            {ROLE_OPTIONS.map(role => (
+              <button
+                key={role.value}
+                type="button"
+                onClick={() => setRoleProfile(role.value)}
+                className={`rounded border px-3 py-2 text-xs font-medium transition ${
+                  roleProfile === role.value
+                    ? 'border-blue-500 bg-blue-500/10 text-white'
+                    : 'border-gray-700 bg-gray-800 text-gray-300 hover:border-gray-500'
+                }`}
+              >
+                {role.label}
+              </button>
+            ))}
+          </div>
+        )}
       </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-5 gap-6">
+      {activeSection === 'eval' ? (
+        <EvalPanel />
+      ) : (
+        <div className="grid grid-cols-1 lg:grid-cols-5 gap-6">
         <div className="lg:col-span-2 space-y-6">
           <div className="bg-gray-900 rounded-lg border border-gray-700 p-4 space-y-3">
             <h2 className="text-white font-semibold text-sm">Create Template</h2>
@@ -299,6 +313,7 @@ export default function PromptRegistry() {
           )}
         </div>
       </div>
+      )}
     </div>
   )
 }

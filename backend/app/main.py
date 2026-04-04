@@ -8,6 +8,7 @@ from app.api.routes import (
     approvals,
     catalog,
     data,
+    eval as eval_routes,
     knowledge,
     prompts,
     providers,
@@ -50,6 +51,7 @@ app.include_router(data.router, prefix="/data", tags=["data"])
 app.include_router(catalog.router, prefix="/catalog", tags=["catalog"])
 app.include_router(providers.router, prefix="/providers", tags=["providers"])
 app.include_router(knowledge.router, prefix="/knowledge", tags=["knowledge"])
+app.include_router(eval_routes.router, prefix="/eval", tags=["eval"])
 
 
 @app.get("/health")
