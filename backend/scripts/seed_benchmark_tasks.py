@@ -12,7 +12,9 @@ Safe to run multiple times (skips existing by title).
 import asyncio
 import os
 import sys
+from datetime import datetime
 from pathlib import Path
+from uuid import uuid4
 
 import asyncpg
 
@@ -21,7 +23,7 @@ sys.path.append(str(Path(__file__).resolve().parents[1]))
 DATABASE_URL = os.environ.get(
     "DATABASE_URL",
     "postgresql://copilot:copilot@localhost:5432/copilot",
-)
+).replace("postgresql+asyncpg://", "postgresql://").replace("postgres+asyncpg://", "postgresql://")
 
 BENCHMARK_TASKS = [
     {
@@ -67,13 +69,15 @@ async def main() -> None:
                 continue
             await conn.execute(
                 """
-                INSERT INTO benchmark_tasks (title, input_text, role_profile, notes)
-                VALUES ($1, $2, $3, $4)
+                INSERT INTO benchmark_tasks (id, title, input_text, role_profile, notes, created_at)
+                VALUES ($1, $2, $3, $4, $5, $6)
                 """,
+                uuid4(),
                 task["title"],
                 task["input_text"],
                 task["role_profile"],
                 task["notes"],
+                datetime.utcnow(),
             )
             inserted += 1
 
