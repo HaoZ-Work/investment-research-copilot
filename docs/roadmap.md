@@ -41,6 +41,7 @@
 - 审批通过后执行真实 SQL：`_execute_approved_write` 支持 insert / update / delete / backfill 四种操作，`_to_date()` 处理 asyncpg date 类型兼容
 - Agent loop 最大迭代次数从 10 提升至 20；审批等待移至内层轮询，不消耗 LLM 迭代次数；迭代上限到达时正确标记为 `failed` 而非 `completed`
 - 测试工程化已完成一版主链路闭环：46 个后端 pytest 集成测试覆盖 DB 工具安全守卫、`_execute_approved_write` 四种操作、RAG 检索、approval 状态机、agent loop 全分支；10 个前端 vitest 测试覆盖 ApprovalCard 组件所有交互场景；新增 3 条 Playwright E2E 覆盖 Workspace、Approval、Knowledge Docs、Data Catalog 主流程；后端新增 `e2e-mock` deterministic provider，避免 E2E 依赖真实 LLM 输出波动；conftest.py 通过 SQLAlchemy event listener 解决 SQLite / JSONB 兼容问题
+- **Prompt Eval Benchmark 已实现（LLMOps 核心闭环）**：`benchmark_tasks` / `eval_runs` / `eval_run_items` 三张表；`eval_service.py` 异步并发执行（Semaphore=2）+ 超时控制；支持两种 eval 模式：**role_prompt**（固定 3 条 benchmark task × 2 版本 = 6 次 agent run，对比不同系统提示词效果）和 **task_template**（2 个版本各跑一次，版本内容即任务描述，对比任务描述质量）；指标：tool_call_count / tool_success_rate / final_summary_length / task_completed / duration_seconds；前端 EvalPanel 含 Role Prompt / Task Template 切换、比较表格、Recharts BarChart（成功率 + 调用数对比）、3 秒轮询到 completed；`force_prompt_version_id` 参数注入 AgentOrchestrator，支持绕过 active version 路由直接指定评测版本
 - Docker Compose 已支持绑定 Tailscale IP，并在 backend 启动时先执行 migration 再 seed demo data
 - backend 容器已支持只读挂载宿主机 LLM provider 配置文件
 - `financial_researcher` 和 `financial_data_engineer` 已有各自默认 Prompt；researcher 默认不检查平台健康，data engineer 默认偏数据质量/回退路径验证
@@ -48,8 +49,6 @@
 
 ### 仍需优先补齐的 JD 关键能力
 
-- **LLMOps / Prompt & RAG 评测闭环**：固定 benchmark task 集，比较不同 Prompt Version / RAG 命中文档 / final summary 质量，支持离线 replay 和回归对比
-- **测试工程化（pytest ✅ / Playwright ✅）**：后端 pytest 集成测试已完成（46 个用例，覆盖 agent loop / RAG / approval / DB 工具安全）；前端 vitest 组件测试已完成（10 个用例，覆盖 ApprovalCard）；Playwright E2E 已覆盖 Workspace、Approval、Knowledge Docs、Data Catalog 主流程，并通过 `e2e-mock` provider 保证结果稳定
 - **工具安全治理**：`query_db` 从 SELECT-only 进一步升级到表/字段白名单、危险 SQL 关键字拦截、action scope 分级和审计说明
 - **Pipeline Catalog / Lineage / Run Status**：在当前 `dataset_catalog` 之上补 pipeline 元数据、上游/下游血缘、最近运行状态、SLA/freshness 风险
 - **作品集包装材料**：补 demo script、架构讲解稿、英文项目 bullet，并持续更新 `jd-mapping.md`
@@ -365,7 +364,7 @@ V1 阶段单 Agent + Role-based Prompt + 显式阶段就够用：
 - 增加失败诊断和 rollback 建议
 - 把 Agent 编排升级成多阶段 Planner / Executor / Reviewer
 - ✅ 从“直接文档检索”升级到 pgvector RAG + OpenAI-compatible embedding provider 已实现
-- 补文档引用质量评测、RAG hit relevance benchmark 和 Prompt/RAG 回归对比
+- ✅ Prompt Eval Benchmark 已实现（见上方 MVP 状态）；RAG hit relevance benchmark 和回归对比后续可在此基础上扩展
 - 优化 Run 可视化和 artifact 链接
 
 ### V2 验收标准

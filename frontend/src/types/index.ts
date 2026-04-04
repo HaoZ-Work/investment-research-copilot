@@ -158,8 +158,8 @@ export interface BenchmarkTask {
 export interface EvalRunItem {
   id: string
   eval_run_id: string
-  benchmark_task_id: string
-  benchmark_task_title?: string
+  benchmark_task_id: string | null
+  benchmark_task_title?: string | null
   prompt_version_id: string
   run_id: string | null
   tool_call_count: number | null
@@ -174,6 +174,7 @@ export interface EvalRunItem {
 export interface EvalRun {
   id: string
   name: string
+  eval_type: 'role_prompt' | 'task_template'
   version_a_id: string
   version_b_id: string
   status: 'pending' | 'running' | 'completed' | 'failed'

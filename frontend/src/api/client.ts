@@ -153,6 +153,7 @@ export const listBenchmarkTasks = () =>
 
 export const createEvalRun = (data: {
   name: string
+  eval_type: 'role_prompt' | 'task_template'
   version_a_id: string
   version_b_id: string
 }) => api.post<EvalRun>('/eval/runs', data).then(r => r.data)

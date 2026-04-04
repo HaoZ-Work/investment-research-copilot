@@ -8,6 +8,7 @@ from sqlmodel import SQLModel, select
 
 from app.db.database import get_session
 from app.models.eval import BenchmarkTask, EvalRun, EvalRunItem
+from app.models.prompt import PromptVersion
 from app.services.eval_service import run_eval
 
 router = APIRouter()
@@ -30,7 +31,7 @@ class BenchmarkTaskRead(SQLModel):
 class EvalRunItemRead(SQLModel):
     id: UUID
     eval_run_id: UUID
-    benchmark_task_id: UUID
+    benchmark_task_id: Optional[UUID] = None
     benchmark_task_title: Optional[str] = None
     prompt_version_id: UUID
     run_id: Optional[UUID]
@@ -46,6 +47,7 @@ class EvalRunItemRead(SQLModel):
 class EvalRunRead(SQLModel):
     id: UUID
     name: str
+    eval_type: str
     version_a_id: UUID
     version_b_id: UUID
     status: str
@@ -56,6 +58,7 @@ class EvalRunRead(SQLModel):
 
 class EvalRunCreate(SQLModel):
     name: str
+    eval_type: str = "role_prompt"  # role_prompt | task_template
     version_a_id: UUID
     version_b_id: UUID
 
@@ -79,20 +82,13 @@ async def create_eval_run(
     background_tasks: BackgroundTasks,
     session: AsyncSession = Depends(get_session),
 ):
-    # Fetch all benchmark tasks
-    result = await session.execute(
-        select(BenchmarkTask).order_by(BenchmarkTask.created_at)
-    )
-    benchmarks = result.scalars().all()
-    if not benchmarks:
-        raise HTTPException(
-            status_code=400,
-            detail="No benchmark tasks found. Run scripts/seed_benchmark_tasks.py first.",
-        )
+    if body.eval_type not in ("role_prompt", "task_template"):
+        raise HTTPException(status_code=400, detail="eval_type must be role_prompt or task_template")
 
     # Create EvalRun
     eval_run = EvalRun(
         name=body.name,
+        eval_type=body.eval_type,
         version_a_id=body.version_a_id,
         version_b_id=body.version_b_id,
         status="pending",
@@ -100,16 +96,38 @@ async def create_eval_run(
     session.add(eval_run)
     await session.flush()
 
-    # Create EvalRunItems: benchmark × version (A then B)
-    for version_id in [body.version_a_id, body.version_b_id]:
-        for benchmark in benchmarks:
-            item = EvalRunItem(
+    if body.eval_type == "role_prompt":
+        # role_prompt: 3 benchmark tasks × 2 versions = 6 items
+        result = await session.execute(
+            select(BenchmarkTask).order_by(BenchmarkTask.created_at)
+        )
+        benchmarks = result.scalars().all()
+        if not benchmarks:
+            raise HTTPException(
+                status_code=400,
+                detail="No benchmark tasks found. Run scripts/seed_benchmark_tasks.py first.",
+            )
+        for version_id in [body.version_a_id, body.version_b_id]:
+            for benchmark in benchmarks:
+                session.add(EvalRunItem(
+                    eval_run_id=eval_run.id,
+                    benchmark_task_id=benchmark.id,
+                    prompt_version_id=version_id,
+                    status="pending",
+                ))
+    else:
+        # task_template: each version runs once (version content = task description)
+        # Validate both versions exist
+        for v_id in [body.version_a_id, body.version_b_id]:
+            if not await session.get(PromptVersion, v_id):
+                raise HTTPException(status_code=404, detail=f"PromptVersion {v_id} not found")
+        for version_id in [body.version_a_id, body.version_b_id]:
+            session.add(EvalRunItem(
                 eval_run_id=eval_run.id,
-                benchmark_task_id=benchmark.id,
+                benchmark_task_id=None,
                 prompt_version_id=version_id,
                 status="pending",
-            )
-            session.add(item)
+            ))
 
     await session.commit()
     await session.refresh(eval_run)
@@ -119,6 +137,7 @@ async def create_eval_run(
     return EvalRunRead(
         id=eval_run.id,
         name=eval_run.name,
+        eval_type=eval_run.eval_type,
         version_a_id=eval_run.version_a_id,
         version_b_id=eval_run.version_b_id,
         status=eval_run.status,
@@ -138,6 +157,7 @@ async def list_eval_runs(session: AsyncSession = Depends(get_session)):
         EvalRunRead(
             id=r.id,
             name=r.name,
+            eval_type=r.eval_type,
             version_a_id=r.version_a_id,
             version_b_id=r.version_b_id,
             status=r.status,
@@ -163,8 +183,8 @@ async def get_eval_run(
     )
     items = items_result.scalars().all()
 
-    # Fetch benchmark titles in one query
-    benchmark_ids = list({item.benchmark_task_id for item in items})
+    # Fetch benchmark titles in one query (task_template items have no benchmark_task_id)
+    benchmark_ids = list({item.benchmark_task_id for item in items if item.benchmark_task_id})
     titles: dict[UUID, str] = {}
     if benchmark_ids:
         bq = await session.execute(
@@ -195,6 +215,7 @@ async def get_eval_run(
     return EvalRunRead(
         id=eval_run.id,
         name=eval_run.name,
+        eval_type=eval_run.eval_type,
         version_a_id=eval_run.version_a_id,
         version_b_id=eval_run.version_b_id,
         status=eval_run.status,

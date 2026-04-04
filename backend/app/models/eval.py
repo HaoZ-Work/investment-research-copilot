@@ -21,6 +21,7 @@ class EvalRun(SQLModel, table=True):
 
     id: UUID = Field(default_factory=uuid4, primary_key=True)
     name: str
+    eval_type: str = "role_prompt"  # role_prompt | task_template
     version_a_id: UUID = Field(foreign_key="prompt_versions.id")
     version_b_id: UUID = Field(foreign_key="prompt_versions.id")
     status: str = "pending"  # pending | running | completed | failed
@@ -33,7 +34,8 @@ class EvalRunItem(SQLModel, table=True):
 
     id: UUID = Field(default_factory=uuid4, primary_key=True)
     eval_run_id: UUID = Field(foreign_key="eval_runs.id")
-    benchmark_task_id: UUID = Field(foreign_key="benchmark_tasks.id")
+    # nullable for task_template eval (no fixed benchmark task)
+    benchmark_task_id: Optional[UUID] = Field(default=None, foreign_key="benchmark_tasks.id")
     prompt_version_id: UUID = Field(foreign_key="prompt_versions.id")
     run_id: Optional[UUID] = Field(default=None, foreign_key="agent_runs.id")
     tool_call_count: Optional[int] = None

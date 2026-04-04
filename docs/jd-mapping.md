@@ -73,7 +73,7 @@
 
 ### 仍待补强
 
-- 增加 benchmark task 集、Prompt Version A/B 对比、RAG 命中文档相关性评测、离线 replay / regression dashboard，进一步贴合 JD 里的 **LLMOps / Prompt Engineering / RAG 评测**
+- RAG 命中文档相关性评测（hit relevance benchmark）、离线 replay / regression dashboard 可在现有 eval 基础上扩展
 
 ---
 
@@ -195,6 +195,7 @@
 **LLMOps 方向：**
 - 实现了 Prompt Registry（版本化管理 + Role-based 路由 + Run 绑定 Version ID），每次 Agent Run 可完整回溯使用的 Prompt、工具调用链、审批决策和最终摘要
 - 工具调用全程异步持久化（ToolCall trace），支持 approved/rejected/completed/failed 四种终态追踪
+- 构建了完整 Prompt Eval Benchmark 闭环：支持 role_prompt（固定 benchmark task 集，3×2=6 次 agent run 对比 system prompt 效果）和 task_template（版本内容即任务描述，对比任务描述质量）两种 eval 模式；评测指标包含 tool_call_count / tool_success_rate / final_summary_length / duration_seconds；通过 `force_prompt_version_id` 绑定指定版本，跑完后前端展示比较表格和 BarChart，实现"改了 Prompt，Agent 变好了还是变差了"的量化闭环
 
 **数据工程方向：**
 - 构建了面向数据工程师的 AI Agent 工具集：数据新鲜度监控、时序缺口检测、收益率异常值识别（Z-score）、多资产相关矩阵——均通过 LLM 自然语言调用，无需手写 SQL
@@ -207,7 +208,7 @@
 
 | 优先级 | 建议补齐能力 | 为什么重要 | 建议实现形态 |
 |--------|--------------|------------|--------------|
-| P0 | Run Replay + Prompt/RAG Evaluation | 直接对应 JD 的 LLMOps、Prompt Engineering、RAG 质量评测，能证明不是一次性 demo | `benchmark_tasks` / `eval_runs` / `eval_run_items` + Eval Benchmark UI |
+| P0 ✅ | Run Replay + Prompt/RAG Evaluation | 直接对应 JD 的 LLMOps、Prompt Engineering、RAG 质量评测，能证明不是一次性 demo | `benchmark_tasks` / `eval_runs` / `eval_run_items` + Eval Benchmark UI（含 role_prompt / task_template 双模式、比较表格、BarChart）已完成 |
 | P0 ✅ | pytest + Playwright 测试闭环 | JD 明确要求单元/集成/E2E 测试能力；46 个后端 pytest、10 个前端 vitest、3 条 Playwright E2E 已完成；`e2e-mock` provider 让 UI/审批/状态流转测试可确定性复现 | 后续可接入 CI 并继续扩展 Run Detail / Prompt Eval E2E |
 | P1 | Pipeline Catalog / Lineage / Run Status | 把 Data Catalog 从“表画像”升级到“数据生产链路治理”，更像企业数据平台 | `pipeline_catalog` / `pipeline_runs` / lineage edges + UI |
 | P1 | Tool Guardrails 强化 | 体现企业 AI 系统安全治理能力，避免“Agent 可自由跑 SQL”印象 | 表/字段白名单、危险 SQL 拦截、action scope 分级 |

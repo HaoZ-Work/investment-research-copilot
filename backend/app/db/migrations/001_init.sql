@@ -198,3 +198,7 @@ CREATE TABLE IF NOT EXISTS eval_run_items (
 );
 
 CREATE INDEX IF NOT EXISTS idx_eval_run_items_eval_run_id ON eval_run_items(eval_run_id);
+
+-- Task Template Eval support
+ALTER TABLE eval_runs ADD COLUMN IF NOT EXISTS eval_type TEXT NOT NULL DEFAULT 'role_prompt';
+ALTER TABLE eval_run_items ALTER COLUMN benchmark_task_id DROP NOT NULL;
