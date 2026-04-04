@@ -6,6 +6,12 @@
 
 ## 当前已实现功能
 
+- **Home Page**
+  - 介绍这个 Copilot 的核心能力、产品卖点和架构流转方式
+  - 保留一张 5 步 Architecture Flow 总览图
+  - 支持展开一张 sequence diagram 风格的详细架构图，用于讲清楚 Frontend / Agent / Tool / Knowledge / Postgres+K8s 之间的调用和返回链路
+  - 左上角 `Investment Research Copilot` 标题可点击回首页
+
 - **Agent Workspace**
   - 创建研究任务 Task
   - 选择 Role Profile：`financial_researcher` / `financial_data_engineer`
@@ -50,7 +56,7 @@
   - 自动记录每次工具调用 ToolCall
   - 只读工具直接执行，写操作工具进入人工审批
 
-- **工具能力（共 21 个）**
+- **工具能力（共 22 个）**
 
   DB 探索类（只读）：
   - `list_tables`: 列出数据库所有表

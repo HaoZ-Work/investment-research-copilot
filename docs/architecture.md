@@ -49,7 +49,7 @@
 │  │                         │                                   │   │
 │  │  ┌──────────────────────▼──────────────────────────────┐    │   │
 │  │  │          MCP Tool Execution Layer                   │    │   │
-│  │  │  TOOL_REGISTRY (21 tools)                           │    │   │
+│  │  │  TOOL_REGISTRY (22 tools)                           │    │   │
 │  │  │                                                     │    │   │
 │  │  │  DB 探索    │ DB 分析        │ DB 写（需审批→真执行）  │    │   │
 │  │  │  list_tables│ get_price_stats│ insert_price_data     │    │   │
@@ -123,6 +123,35 @@
 ---
 
 ## 核心数据流：一次 Agent Run 的完整生命周期
+
+首页 `Show Detailed Architecture` 展示的是一张面向演示的 sequence diagram。它把真实执行链路压缩成五条 lifeline：
+
+- **Frontend UI**：提交任务、轮询 Run 状态、展示 Final Summary / Tool Timeline / Knowledge Evidence
+- **Agent Orchestrator**：按角色加载 active prompt，驱动 LLM tool-calling loop，处理审批等待和恢复
+- **MCP Tool Layer**：通过 `TOOL_REGISTRY` 分发 `query_db`、`retrieve_docs`、`get_dataset_catalog`、`check_copilot_k8s_status` 等工具，并执行只读/写入策略
+- **Knowledge + Prompt**：负责 `resolve_prompt_for_role(...)` 和 `retrieve_docs(...)` 对应的 prompt 路由与 pgvector RAG 检索
+- **Postgres + K8s**：PostgreSQL/pgvector 持久化业务状态、Prompt、Catalog、Knowledge chunks；本地 k3s 提供 `check_copilot_k8s_status` 的只读运行状态
+
+这张图里有两个**简化抽象**需要理解：
+
+- `Agent Orchestrator` 这条 lifeline **合并了 FastAPI API Router + 后台 AgentOrchestrator**
+  - 所以 `01 Create Task + AgentRun` 实际上先落到 `/tasks` 和 `/tasks/{id}/run` API，再由后台 orchestrator 接手
+  - `12/13 Poll GET /runs/:id and /tool-calls` 也是 UI 轮询 API，再返回 Run/ToolCall 数据
+- `05/06` 和 `07/08` 是 **optional branches**
+  - LLM 这一轮如果选的是 DB/K8s/Catalog 类工具，就走 `05/06`
+  - 如果选的是 `retrieve_docs`，就走 `07/08`
+  - 实际 Agent loop 中这两个分支可以跨多轮交替出现，不是每次 run 都固定按一条单一路径走完
+
+如果要按图从上到下口头讲，一条主线就是：
+
+1. UI 创建 Task + AgentRun，并传入 `role_profile`
+2. Agent 根据 `role_profile` 调 `resolve_prompt_for_role(...)` 拿到 `system_prompt` 和 `prompt_version_id`
+3. Agent 进入 LLM tool-calling loop，选择下一个工具并通过 `TOOL_REGISTRY` 分发
+4. 如果是 DB/Catalog/K8s 工具，Tool Layer 去 Postgres 或本地 k3s 读取结构化状态
+5. 如果是知识检索工具，Tool Layer 调 `retrieve_docs(...)`，由 Knowledge Layer 做 pgvector top-k 检索并返回 sources/scores
+6. Tool Layer 把工具结果返回 Agent；如果触发写操作，则返回 ApprovalRequest / WriteToolError 并暂停等待人工决策
+7. Agent 在执行过程中**增量持久化** ToolCalls、Approvals、Prompt Version；run 结束时写入 Final Summary
+8. UI 通过 `/runs/{id}` 和 `/runs/{id}/tool-calls` 轮询状态，最终展示 Markdown 报告、图表、知识证据和审批轨迹
 
 ```
 用户在 Workspace 提交任务
@@ -201,7 +230,7 @@ REQUIRES_APPROVAL = {
 
 ---
 
-## 工具体系（20 个）
+## 工具体系（22 个）
 
 ### DB 探索类（只读）
 | 工具 | 功能 |

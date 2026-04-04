@@ -119,7 +119,7 @@ export default function AgentWorkspace() {
     setRoleProfile(state.prefillTask.roleProfile)
     setTitle(state.prefillTask.title)
     setDescription(state.prefillTask.description)
-    navigate('/', { replace: true, state: null })
+    navigate('/workspace', { replace: true, state: null })
   }, [location.state, navigate])
 
   const { data: previewRun } = useQuery({

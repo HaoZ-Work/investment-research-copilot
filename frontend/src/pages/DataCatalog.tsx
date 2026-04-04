@@ -155,7 +155,7 @@ export default function DataCatalog() {
                   type="button"
                   onClick={() => {
                     if (!selectedSummary) return
-                    navigate('/', { state: { prefillTask: buildAgentPrefill(selectedSummary) } })
+                    navigate('/workspace', { state: { prefillTask: buildAgentPrefill(selectedSummary) } })
                   }}
                   className="inline-flex items-center gap-2 px-3 py-2 rounded bg-blue-600 hover:bg-blue-500 text-sm text-white"
                 >

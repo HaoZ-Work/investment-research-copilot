@@ -4,6 +4,7 @@ import { QueryClient, QueryClientProvider, useQuery, useMutation, useQueryClient
 import { BrowserRouter, Routes, Route, NavLink } from 'react-router-dom'
 import AgentWorkspace from './pages/AgentWorkspace'
 import DataCatalog from './pages/DataCatalog'
+import HomePage from './pages/HomePage'
 import KnowledgeDocs from './pages/KnowledgeDocs'
 import RunDetail from './pages/RunDetail'
 import PromptRegistry from './pages/PromptRegistry'
@@ -75,10 +76,14 @@ function Nav() {
 
   return (
     <nav className="bg-gray-900 border-b border-gray-700 px-6 py-3 flex items-center gap-4">
-      <span className="text-white font-semibold text-base whitespace-nowrap">
+      <NavLink
+        to="/"
+        className="text-white font-semibold text-base whitespace-nowrap hover:text-blue-200 transition-colors"
+        end
+      >
         Investment Research Copilot
-      </span>
-      <NavLink to="/" className={linkClass} end>Workspace</NavLink>
+      </NavLink>
+      <NavLink to="/workspace" className={linkClass}>Workspace</NavLink>
       <NavLink to="/catalog" className={linkClass}>Data Catalog</NavLink>
       <NavLink to="/knowledge" className={linkClass}>Knowledge</NavLink>
       <NavLink to="/prompts" className={linkClass}>Prompts</NavLink>
@@ -94,7 +99,8 @@ ReactDOM.createRoot(document.getElementById('root')!).render(
         <div className="min-h-screen bg-gray-950 text-gray-100">
           <Nav />
           <Routes>
-            <Route path="/" element={<AgentWorkspace />} />
+            <Route path="/" element={<HomePage />} />
+            <Route path="/workspace" element={<AgentWorkspace />} />
             <Route path="/catalog" element={<DataCatalog />} />
             <Route path="/knowledge" element={<KnowledgeDocs />} />
             <Route path="/runs/:runId" element={<RunDetail />} />

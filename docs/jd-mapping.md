@@ -14,7 +14,7 @@
 | 能力点 | 实现位置 | 可验证方式 |
 |--------|----------|------------|
 | 多模型 Provider 支持 | `app/services/llm_provider.py` — litellm 封装，支持 Gemini / Claude / GPT 动态切换 | `GET /providers` 接口；前端 Provider 切换按钮 |
-| OpenAI function calling 格式 | `TOOLS` 列表（20 个工具的 JSON Schema）+ litellm 自动转换各 provider 原生格式 | `app/services/llm_provider.py` |
+| OpenAI function calling 格式 | `TOOLS` 列表（22 个工具的 JSON Schema）+ litellm 自动转换各 provider 原生格式 | `app/services/llm_provider.py` |
 | 全栈闭环 | React Workspace → FastAPI → PostgreSQL → LLM → 工具执行 → 前端展示 | 端到端提交任务，观察 Run Detail |
 | 异步后端 | `asyncio` + `asyncpg` + `SQLAlchemy Async` | `app/agent/agent_orchestrator.py` — `async def _agent_loop` |
 
@@ -132,6 +132,7 @@
 |--------|----------|------------|
 | 实时状态轮询 | TanStack Query refetchInterval — Run 状态每 2 秒刷新，完成后停止轮询 | 提交任务观察状态实时变化 |
 | 图表可视化 | Recharts LineChart — 按 ticker 自动拆分，支持 close / returns / pnl 切换 | Workspace 右侧结果区 |
+| 产品首页 + 架构讲解 | HomePage 首页集中展示产品卖点、架构 Flow 和可展开 Sequence Diagram，左上角标题可回首页 | 点击 `Investment Research Copilot` 标题和 `Show Detailed Architecture` |
 | 审批交互 | ApprovalCard 组件 — 展示 payload 详情 + Approve/Reject 按钮 | 写操作任务触发后的审批卡片 |
 | Tool Timeline | ToolTimeline 组件 — 颜色区分只读(绿)/写操作(橙)/审批(红/黄) | Run Detail 页面 |
 | 知识证据展示 | KnowledgeEvidence 组件 — query / source / score / chunk 内容完整展示 | Run Detail → Knowledge Evidence |
