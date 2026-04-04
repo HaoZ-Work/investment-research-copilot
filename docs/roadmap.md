@@ -37,8 +37,10 @@
 - PostgreSQL 存储核心业务对象和 demo price 数据
 - `demo_prices` 已改为启动时从 Yahoo Finance 拉取真实 MSFT/AAPL/GOOGL 日线数据，不再随机生成
 - 写操作工具已接入 ApprovalRequest 机制，审批通过/拒绝后 AgentOrchestrator 自动注入决策摘要消息，LLM 正确续跑完成任务；ToolCall 状态从 `blocked` 同步更新为 `approved`/`rejected`
-- DB 工具已大幅扩充（共 11 个）：`list_tables`、`describe_table`、`list_tickers`、`query_db`（exploration）；`get_price_stats`、`check_data_freshness`、`get_missing_dates`、`detect_price_anomalies`、`compare_tickers`（analysis）；`insert_price_data`、`delete_prices`（write，需审批）
-- Agent loop 最大迭代次数从 10 提升至 20，支持写操作审批等待后继续运行
+- DB 工具已大幅扩充（共 13 个）：`list_tables`、`describe_table`、`list_tickers`、`query_db`（exploration）；`get_price_stats`、`check_data_freshness`、`get_missing_dates`、`detect_price_anomalies`、`compare_tickers`（analysis）；`insert_price_data`、`update_price_data`、`delete_prices`、`backfill_market_data`（write，需审批）—— demo_prices 实现完整 CRUD + 外部行情写回
+- 审批通过后执行真实 SQL：`_execute_approved_write` 支持 insert / update / delete / backfill 四种操作，`_to_date()` 处理 asyncpg date 类型兼容
+- Agent loop 最大迭代次数从 10 提升至 20；审批等待移至内层轮询，不消耗 LLM 迭代次数；迭代上限到达时正确标记为 `failed` 而非 `completed`
+- 测试工程化（pytest）已完成：46 个后端集成测试覆盖 DB 工具安全守卫、`_execute_approved_write` 四种操作、RAG 检索、approval 状态机、agent loop 全分支；10 个前端 vitest 测试覆盖 ApprovalCard 组件所有交互场景；conftest.py 通过 SQLAlchemy event listener 解决 SQLite / JSONB 兼容问题
 - Docker Compose 已支持绑定 Tailscale IP，并在 backend 启动时先执行 migration 再 seed demo data
 - backend 容器已支持只读挂载宿主机 LLM provider 配置文件
 - `financial_researcher` 和 `financial_data_engineer` 已有各自默认 Prompt；researcher 默认不检查平台健康，data engineer 默认偏数据质量/回退路径验证
@@ -47,7 +49,7 @@
 ### 仍需优先补齐的 JD 关键能力
 
 - **LLMOps / Prompt & RAG 评测闭环**：固定 benchmark task 集，比较不同 Prompt Version / RAG 命中文档 / final summary 质量，支持离线 replay 和回归对比
-- **测试工程化**：补 Agent/RAG/Data Catalog/Approval 的 pytest 集成测试，以及前端 Playwright E2E，覆盖“创建任务 -> 调工具 -> 审批 -> 输出结果”主链路
+- **测试工程化（pytest ✅ / Playwright 待做）**：后端 pytest 集成测试已完成（46 个用例，覆盖 agent loop / RAG / approval / DB 工具安全）；前端 vitest 组件测试已完成（10 个用例，覆盖 ApprovalCard）；Playwright E2E 覆盖主链路（创建任务 → 调工具 → 审批 → 输出结果）仍需补充
 - **工具安全治理**：`query_db` 从 SELECT-only 进一步升级到表/字段白名单、危险 SQL 关键字拦截、action scope 分级和审计说明
 - **Pipeline Catalog / Lineage / Run Status**：在当前 `dataset_catalog` 之上补 pipeline 元数据、上游/下游血缘、最近运行状态、SLA/freshness 风险
 - **作品集包装材料**：补 demo script、架构讲解稿、英文项目 bullet，并持续更新 `jd-mapping.md`
@@ -358,7 +360,7 @@ V1 阶段单 Agent + Role-based Prompt + 显式阶段就够用：
 - ✅ schema introspection 和字段级元数据展示已实现（`describe_table` + `dataset_catalog.field_descriptions`）
 - ✅ 数据质量检查和 freshness 检查（`check_data_freshness`、`get_missing_dates`、`detect_price_anomalies`、`compare_tickers` 已实现）
 - 增加受控写入 staging 表或生成 pipeline 配置的能力
-- 增加行情拉取结果落库能力，让 `fetch_market_data` 可以在审批后写回 `demo_prices` 或 staging 表
+- ✅ 行情拉取结果落库：`backfill_market_data` 工具调用 Yahoo Finance 拉取数据，审批后批量写回 `demo_prices`，支持幂等（ON CONFLICT DO NOTHING）
 - 增加 Argo CD / K8s / Grafana 状态聚合和异常摘要
 - 增加失败诊断和 rollback 建议
 - 把 Agent 编排升级成多阶段 Planner / Executor / Reviewer

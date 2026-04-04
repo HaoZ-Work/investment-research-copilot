@@ -47,10 +47,10 @@
 
 | 能力点 | 实现位置 | 可验证方式 |
 |--------|----------|------------|
-| 工具注册中心 | `TOOL_REGISTRY: dict[str, Callable]` — 20 个工具统一注册 | `app/tools/mcp_client.py` |
+| 工具注册中心 | `TOOL_REGISTRY: dict[str, Callable]` — 22 个工具统一注册 | `app/tools/mcp_client.py` |
 | 审批策略 | `REQUIRES_APPROVAL: set[str]` — 写工具永远阻断，读工具直接执行 | 提交 insert/delete 任务观察 blocking |
 | WriteToolError 机制 | 写工具抛出 `WriteToolError(action_type, payload)`，Agent 层捕获并路由 | `app/tools/write_tool_error.py` |
-| 工具分层 | DB 探索 / DB 分析 / DB 写 / 外部工具 / 平台写 — 五类清晰分层 | `app/tools/db_tool.py` + `mcp_client.py` |
+| 工具分层 | DB 探索 / DB 分析 / DB 写（CRUD）/ 外部工具 / 平台写 — 五类清晰分层 | `app/tools/db_tool.py` + `mcp_client.py` |
 | 外部 MCP / 运维工具集成入口 | `check_copilot_k8s_status`（本地 k3s 自检）+ `check_k8s_status` / `retrieve_docs` 预留 Memex MCP URL 接口 | `app/tools/k8s_tool.py` + `app/core/config.py` |
 
 ---
@@ -110,8 +110,8 @@
 | 时序缺口检测 | `get_missing_dates(ticker, start, end)` — 工作日缺口 + 覆盖率 % | 数据工程师 Task Template |
 | 异常值检测 | `detect_price_anomalies(ticker, days, z)` — Z-score 超阈值日期 | DB tool 调用结果 |
 | 多资产相关性 | `compare_tickers(tickers, days)` — Pearson 相关矩阵，纯 Python 实现 | DB tool 调用结果 |
-| 受控写入 | `insert_price_data` / `delete_prices` — 永远触发 ApprovalRequest，不直接执行 | 写操作任务 → 审批卡片 |
-| 外部行情接入 | `fetch_market_data` — Yahoo Finance API，日线 OHLC + returns + PnL | NVDA 等未入库 ticker 查询 |
+| 受控写入（完整 CRUD） | `insert_price_data` / `update_price_data` / `delete_prices` / `backfill_market_data` — 四个写工具 100% 触发 ApprovalRequest；审批通过后 `_execute_approved_write` 执行真实 SQL | 写操作任务 → 审批卡片 → 执行结果 |
+| 外部行情接入 + 写回 | `fetch_market_data` — Yahoo Finance API 只读；`backfill_market_data` — 拉取后审批写回 `demo_prices`，幂等批量 INSERT | NVDA 等未入库 ticker 查询；backfill 任务 |
 | Async DB 访问 | `AsyncSessionLocal` + `SQLAlchemy text()` — 全链路异步 | `app/db/database.py` |
 | 数据资产语义层 | `dataset_catalog` + `get_dataset_catalog` + `catalog_service.py`，人和 Agent 共用表业务定义/字段解释/freshness/coverage | Data Catalog 页面 + Data Engineer Run Tool Timeline |
 
@@ -191,7 +191,7 @@
 > 以下为简历/面试口头描述示例，可按目标岗位侧重调整。
 
 **AI Agent 方向：**
-- 设计并实现了基于 function calling 的单 Agent 编排框架，支持 20 个工具（DB 探索/分析/写入、市场数据、RAG 检索、GitHub/K8s 状态检查与 Copilot 自检），内置审批门控和 LLM 续跑机制
+- 设计并实现了基于 function calling 的单 Agent 编排框架，支持 22 个工具（DB 探索/分析/完整 CRUD、市场数据与写回、RAG 检索、GitHub/K8s 状态检查与 Copilot 自检），内置审批门控和 LLM 续跑机制；审批等待不消耗 LLM 迭代次数，迭代上限触发时正确标记为 `failed`
 - 解决了 Gemini 多轮 tool calling 格式兼容问题，通过 user message 注入工具结果，实现跨 provider 统一 Agent 逻辑
 
 **LLMOps 方向：**
@@ -200,7 +200,7 @@
 
 **数据工程方向：**
 - 构建了面向数据工程师的 AI Agent 工具集：数据新鲜度监控、时序缺口检测、收益率异常值识别（Z-score）、多资产相关矩阵——均通过 LLM 自然语言调用，无需手写 SQL
-- 实现了受控数据写入机制：写操作 100% 触发人工审批，审批通过后 LLM 自动获知决策结果并完成任务总结
+- 实现了受控数据写入机制（完整 CRUD）：insert / update / delete / backfill 四类写操作 100% 触发人工审批；审批通过后 `_execute_approved_write` 执行真实 SQL，LLM 自动获知决策结果并完成任务总结
 
 **全栈方向：**
 - 端到端交付了 React + TypeScript + FastAPI + PostgreSQL + pgvector 的 Agentic AI 全栈系统，Docker Compose 一键拉起，含实时状态轮询、审批交互、Recharts 图表和 Markdown 报告渲染
@@ -210,7 +210,7 @@
 | 优先级 | 建议补齐能力 | 为什么重要 | 建议实现形态 |
 |--------|--------------|------------|--------------|
 | P0 | Run Replay + Prompt/RAG Evaluation | 直接对应 JD 的 LLMOps、Prompt Engineering、RAG 质量评测，能证明不是一次性 demo | `benchmark_tasks` / `eval_runs` / `eval_run_items` + Eval Benchmark UI |
-| P0 | pytest + Playwright 测试闭环 | JD 明确要求单元/集成测试能力，当前覆盖还不够体系化 | 后端主链路 pytest + 前端 E2E smoke/regression |
+| P0 ✅部分 | pytest 测试闭环（已完成）+ Playwright E2E（待做） | JD 明确要求单元/集成测试能力；46 个后端 pytest + 10 个前端 vitest 已完成；Playwright 主链路 E2E 待补 | Playwright 覆盖 Workspace / Run Detail / Knowledge Docs / Data Catalog 主流程 |
 | P1 | Pipeline Catalog / Lineage / Run Status | 把 Data Catalog 从“表画像”升级到“数据生产链路治理”，更像企业数据平台 | `pipeline_catalog` / `pipeline_runs` / lineage edges + UI |
 | P1 | Tool Guardrails 强化 | 体现企业 AI 系统安全治理能力，避免“Agent 可自由跑 SQL”印象 | 表/字段白名单、危险 SQL 拦截、action scope 分级 |
 | P2 | Demo Script + 英文项目叙事 | 方便面试快速讲清架构、亮点、取舍和 trade-offs | `docs/demo-script.md` + README/JD Mapping 英文摘要 |
