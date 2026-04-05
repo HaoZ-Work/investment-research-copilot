@@ -8,7 +8,7 @@ BACKEND_IMAGE="investment-research-copilot-backend:${TAG}"
 FRONTEND_IMAGE="investment-research-copilot-frontend:${TAG}"
 BACKEND_TAR="/tmp/investment-research-copilot-backend-${TAG}.tar"
 FRONTEND_TAR="/tmp/investment-research-copilot-frontend-${TAG}.tar"
-PROVIDERS_FILE_HOST="${PROVIDERS_FILE_HOST:-/home/dtdysh/trading-system/tmp/claude-chat-python/providers.local.json}"
+PROVIDERS_FILE_HOST="${PROVIDERS_FILE_HOST:-}"
 
 require_cmd() {
   if ! command -v "$1" >/dev/null 2>&1; then
@@ -33,7 +33,7 @@ fi
 
 if [[ ! -f "${PROVIDERS_FILE_HOST}" ]]; then
   echo "Provider config not found: ${PROVIDERS_FILE_HOST}" >&2
-  echo "Set PROVIDERS_FILE_HOST to a providers.local.json file before releasing." >&2
+  echo "Set PROVIDERS_FILE_HOST to a readable providers.local.json file before releasing." >&2
   exit 1
 fi
 

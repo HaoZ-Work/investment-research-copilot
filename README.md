@@ -153,23 +153,23 @@ V1 默认角色是 `financial_researcher`，同时保留 `financial_data_enginee
 ```bash
 cd backend
 POETRY_VIRTUALENVS_IN_PROJECT=true poetry install --no-root
-POETRY_VIRTUALENVS_IN_PROJECT=true poetry run uvicorn app.main:app --host 100.104.253.32 --port 8010
+POETRY_VIRTUALENVS_IN_PROJECT=true poetry run uvicorn app.main:app --host 127.0.0.1 --port 8010
 ```
 
-后端会读取 [backend/.env](/home/dtdysh/ai_engineer_project/Project/investment-research-copilot/backend/.env) 中的数据库和模型配置。
+后端会读取 `backend/.env` 中的数据库和模型配置。
 
 ### 2. 前端
 
 ```bash
 cd frontend
 npm install
-VITE_API_URL=http://100.104.253.32:8010 npm run dev -- --host 100.104.253.32 --port 3001
+VITE_API_URL=http://127.0.0.1:8010 npm run dev -- --host 127.0.0.1 --port 3001
 ```
 
 然后访问：
 
-- 前端页面: `http://100.104.253.32:3001`
-- 后端健康检查: `http://100.104.253.32:8010/health`
+- 前端页面: `http://127.0.0.1:3001`
+- 后端健康检查: `http://127.0.0.1:8010/health`
 
 ### 2.1 前端 E2E 测试
 
@@ -182,18 +182,18 @@ npm run test:e2e
 
 ### 3. Docker Compose + Tailscale 启动
 
-当前 [docker-compose.yml](/home/dtdysh/ai_engineer_project/Project/investment-research-copilot/docker-compose.yml) 已经支持绑定到 Tailscale IP，并在后端启动时自动执行 migration + demo seed。
+当前 `docker-compose.yml` 已经支持通过 `TAILSCALE_HOST_IP` 绑定到本机回环地址或 Tailscale IP，并在后端启动时自动执行 migration + demo seed。
 
 ```bash
-cd /home/dtdysh/ai_engineer_project/Project/investment-research-copilot
+cd /path/to/investment-research-copilot
 docker-compose up -d --build
 ```
 
 默认访问地址：
 
-- 前端页面: `http://100.104.253.32:3001`
-- 后端健康检查: `http://100.104.253.32:8010/health`
-- PostgreSQL: `100.104.253.32:5433`
+- 前端页面: `http://127.0.0.1:3001`
+- 后端健康检查: `http://127.0.0.1:8010/health`
+- PostgreSQL: `127.0.0.1:5433`
 
 Compose 启动时后端会按顺序执行：
 
@@ -201,7 +201,7 @@ Compose 启动时后端会按顺序执行：
 2. `python scripts/seed_demo_data.py`：从 Yahoo Finance 拉取真实日线行情并刷新 `demo_prices`
 3. `uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload`
 
-LLM provider 配置会从宿主机只读挂载到容器内 `/providers/providers.local.json`，默认宿主机路径由 `.env.example` 里的 `LLM_PROVIDERS_FILE_HOST` 控制。
+LLM provider 配置会从宿主机只读挂载到容器内 `/providers/providers.local.json`。公开仓库不内置真实 provider 文件，请通过 `.env` 里的 `LLM_PROVIDERS_FILE_HOST` 指向你本机的配置文件。
 
 ### 4. 本地 k3s 部署（Copilot Self-Check Demo）
 
@@ -269,4 +269,4 @@ LLM provider 配置会从宿主机只读挂载到容器内 `/providers/providers
 - 审批通过/拒绝后，`AgentOrchestrator` 会自动注入审批决策摘要消息，LLM 得知结果后继续完成任务；等待审批的 poll 不占用 Agent 迭代次数；Agent loop 最大 LLM 调用次数为 20 次；超限时 Run 标记为 `failed`
 - 前端 Run Detail 目前展示的是一次 Run 的执行结果，还没有做完整对话消息轨迹回放
 - Workspace 右侧结果图表会按 ticker 分开渲染；如果 SQL 返回多 ticker 混合行，会拆成多个单 ticker 图表，避免跨 ticker 锯齿连线
-- README 和 compose 中的 Tailscale IP 默认是当前机器 `100.104.253.32`，换机器后需要用 `tailscale ip -4` 更新 `TAILSCALE_HOST_IP`
+- 如果你希望通过 Tailscale 或局域网访问，而不是只在本机回环地址上暴露服务，请把 `.env` 里的 `TAILSCALE_HOST_IP` 改成目标机器的地址

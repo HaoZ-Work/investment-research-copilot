@@ -19,8 +19,8 @@ This manifest set deploys the Copilot demo into one namespace:
 - Make sure a valid provider config file exists on the host. The release script
   reads `${PROVIDERS_FILE_HOST}` and creates `copilot-backend-secret`
   dynamically, so real API keys do not need to be committed into this repo.
-  Default path:
-  `/home/dtdysh/trading-system/tmp/claude-chat-python/providers.local.json`
+  Example:
+  `export PROVIDERS_FILE_HOST=/path/to/providers.local.json`
 
 ## Recommended workflow
 

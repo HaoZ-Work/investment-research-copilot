@@ -7,7 +7,7 @@ services:
       POSTGRES_USER: ${POSTGRES_USER:-copilot}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-copilot}
     ports:
-      - "${TAILSCALE_HOST_IP:-100.104.253.32}:${POSTGRES_PORT:-5433}:5432"
+      - "${TAILSCALE_HOST_IP:-127.0.0.1}:${POSTGRES_PORT:-5433}:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
     healthcheck:
@@ -20,12 +20,13 @@ services:
     build: ./backend
     restart: unless-stopped
     ports:
-      - "${TAILSCALE_HOST_IP:-100.104.253.32}:${BACKEND_PORT:-8010}:8000"
+      - "${TAILSCALE_HOST_IP:-127.0.0.1}:${BACKEND_PORT:-8010}:8000"
     environment:
       DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-copilot}:${POSTGRES_PASSWORD:-copilot}@postgres:5432/${POSTGRES_DB:-copilot}
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
       GITHUB_TOKEN: ${GITHUB_TOKEN:-}
       MEMEX_MCP_URL: ${MEMEX_MCP_URL:-}
+      CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:3000,http://localhost:3001,http://127.0.0.1:3000,http://127.0.0.1:3001}
       LLM_PROVIDERS_FILE: ${LLM_PROVIDERS_FILE:-/providers/providers.local.json}
       LLM_DEFAULT_PROVIDER: ${LLM_DEFAULT_PROVIDER:-api-proxy-google}
       EMBEDDING_PROVIDER: ${EMBEDDING_PROVIDER:-openai}
@@ -36,7 +37,7 @@ services:
       EMBEDDING_FALLBACK_PROVIDER: ${EMBEDDING_FALLBACK_PROVIDER:-local_hashing}
     volumes:
       - ./backend:/app
-      - ${LLM_PROVIDERS_FILE_HOST:-/home/dtdysh/trading-system/tmp/claude-chat-python/providers.local.json}:/providers/providers.local.json:ro
+      - ${LLM_PROVIDERS_FILE_HOST:-./providers.local.json}:/providers/providers.local.json:ro
     depends_on:
       postgres:
         condition: service_healthy
@@ -54,9 +55,9 @@ services:
     build: ./frontend
     restart: unless-stopped
     ports:
-      - "${TAILSCALE_HOST_IP:-100.104.253.32}:${FRONTEND_PORT:-3001}:3000"
+      - "${TAILSCALE_HOST_IP:-127.0.0.1}:${FRONTEND_PORT:-3001}:3000"
     environment:
-      VITE_API_URL: ${VITE_API_URL:-http://100.104.253.32:8010}
+      VITE_API_URL: ${VITE_API_URL:-http://127.0.0.1:8010}
     volumes:
       - ./frontend/src:/app/src
     depends_on:

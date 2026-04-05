@@ -1,6 +1,6 @@
 import type { APIRequestContext, Page } from '@playwright/test'
 
-export const apiBaseURL = process.env.PLAYWRIGHT_API_URL || 'http://100.104.253.32:8010'
+export const apiBaseURL = process.env.PLAYWRIGHT_API_URL || 'http://127.0.0.1:8010'
 
 export async function selectE2EMockProvider(request: APIRequestContext) {
   const response = await request.post(`${apiBaseURL}/providers/select`, {
