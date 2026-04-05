@@ -25,6 +25,7 @@ class Settings(BaseSettings):
     embedding_fallback_provider: str = "local_hashing"
     copilot_k8s_namespace: str = "investment-copilot-demo"
     copilot_backend_health_url: str = "http://backend:8000/health"
+    demo_api_key: str = ""  # if empty, auth is disabled (local dev)
 
     @property
     def cors_origin_list(self) -> list[str]:

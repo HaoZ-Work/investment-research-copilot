@@ -1,154 +1,161 @@
-# 投资研究 Copilot
+# Investment Research Copilot
 
-这是一个面向 **AI Engineer** 求职作品集的全栈 Agentic AI 项目，目标是做一个“投资研究 + 数据分析 + 平台运维”的智能工作台。
+Chinese version: [docs/zh/README.zh.md](docs/zh/README.zh.md)
 
-项目当前已经不是只有规划文档，已经具备一条可运行的 MVP 主链路：用户创建研究任务，后端启动 Agent Run，LLM 调用工具查询数据/检索文档，系统记录 Tool Call、Prompt Version、Approval、Final Summary，并在前端展示。
+Investment Research Copilot is a portfolio-grade full-stack Agentic AI application built to demonstrate practical AI engineering skills across:
 
-## 当前已实现功能
+- end-to-end GenAI product development
+- agent orchestration and tool calling
+- RAG and knowledge grounding
+- prompt governance and evaluation
+- controlled data operations and approval workflows
+- testing, Docker, and Kubernetes-based runtime validation
+
+The project uses a single-agent architecture with role-based prompts, a shared tool policy, auditable tool traces, and a lightweight but complete product surface for research, data engineering, and infrastructure self-check scenarios.
+
+## Positioning
+
+This repository is not meant to replicate an internal enterprise platform one-to-one. It is designed as a proof project that shows I can:
+
+- turn an AI product idea into a working application
+- connect frontend, backend, database, LLM, tools, and deployment into one coherent system
+- build practical guardrails, auditability, and evaluation loops around an AI agent
+
+## Demo Scenarios
+
+### 1. Financial Researcher
+
+- retrieve research SOPs and domain knowledge from the internal knowledge base
+- query market data and compute return/performance metrics
+- produce a Markdown investment memo with supporting charts and cited sources
+
+### 2. Financial Data Engineer
+
+- inspect dataset schema, freshness, coverage, and data-quality signals
+- use the shared Data Catalog semantic layer before querying raw tables
+- request controlled write operations such as backfills or targeted fixes through approval gates
+
+### 3. Copilot Self-Check
+
+- use the tool layer to inspect the Copilot's own local k3s namespace
+- validate pod, service, PVC, event, and backend health status
+- generate an incident-style Markdown health report
+
+## What This Project Demonstrates
+
+### Agent orchestration
+
+- single-agent loop with role-based prompt routing
+- structured tool calling via a centralized tool registry
+- approval blocking and resume flow for risky operations
+
+### RAG and knowledge grounding
+
+- built-in Markdown knowledge workspace
+- pgvector-backed retrieval with source metadata
+- explicit Knowledge Evidence in the UI
+
+### Controlled tool execution
+
+- read tools run immediately
+- write tools trigger ApprovalRequest objects and require human review
+- tool calls and approvals are persisted for auditability
+
+### Data application design
+
+- research workspace, run detail page, data catalog, prompt registry, and knowledge docs
+- chart rendering, Markdown summaries, and timeline-style execution traces
+
+### Engineering quality
+
+- backend pytest coverage for agent loop, approvals, RAG retrieval, DB guardrails, and controlled writes
+- frontend Vitest coverage for component logic
+- Playwright E2E coverage for Workspace, Approval, Knowledge Docs, and Data Catalog flows
+- Docker Compose runtime and local k3s deployment demo
+
+## Current Product Surface
 
 - **Home Page**
-  - 介绍这个 Copilot 的核心能力、产品卖点和架构流转方式
-  - 保留一张 5 步 Architecture Flow 总览图
-  - 支持展开一张 sequence diagram 风格的详细架构图，用于讲清楚 Frontend / Agent / Tool / Knowledge / Postgres+K8s 之间的调用和返回链路
-  - 左上角 `Investment Research Copilot` 标题可点击回首页
+  - product overview, capability summary, architecture flow, and sequence diagram
 
 - **Agent Workspace**
-  - 创建研究任务 Task
-  - 选择 Role Profile：`financial_researcher` / `financial_data_engineer`
-  - 不同 Role Profile 展示不同默认任务建议，任务建议来自 Prompt Registry 里的 `Task Templates`
-  - 一键启动 Agent Run
-  - 查看最近任务状态
-  - 查看待审批操作
-  - 在右侧预览区查看 Final Summary Markdown 报告、Knowledge Evidence、按 ticker 拆分的结果图表
+  - create tasks
+  - choose a role profile: `financial_researcher` or `financial_data_engineer`
+  - launch agent runs and preview final results
+  - review pending approvals and recent tasks
 
 - **Run Detail**
-  - 查看本次 Run 的状态、开始/结束时间
-  - 查看用户输入的 User Prompt
-  - 查看本次执行使用的 System Prompt / Prompt Version
-  - 查看 Tool Call Timeline
-  - 查看 Knowledge Evidence：本次 `retrieve_docs` 使用的 query、命中文档、chunk score、source chunk 内容
-  - 查看 Final Summary
-  - 支持从 `task_id` 自动回退找到对应 latest run
+  - run state, timing, user prompt, rendered system prompt, tool timeline, approval state, knowledge evidence, and final summary
 
 - **Prompt Registry**
-  - 按角色维护 `Role Prompts` 和 `Task Templates`
-  - 新增 Prompt Template
-  - 编辑并保存新的 Prompt Version
-  - 激活某个 Prompt Version
-  - Run 会记录实际使用的 Prompt Version
+  - role prompts and task templates
+  - version creation, activation, and run-time prompt binding
 
 - **Knowledge Docs**
-  - 内置轻量 Markdown 文档平台
-  - 按 `role_profile` / `knowledge_scope` / `tags` 管理知识文档
-  - 支持文档新增、编辑、发布、重建索引
-  - 支持在页面里直接测试 pgvector RAG chunk 召回结果和 score
+  - Markdown knowledge authoring, publishing, reindexing, and retrieval testing
 
 - **Data Catalog**
-  - 以产品化方式展示业务表元数据、字段解释、freshness、row count、ticker coverage、sample rows 和数据质量摘要
-  - 支持对单表重新运行 profile
-  - 支持从表详情一键跳回 Workspace，并自动预填面向 `financial_data_engineer` 的数据审计任务
+  - schema, field descriptions, freshness, row counts, ticker coverage, sample rows, and data quality summary
+  - one-click handoff into a Data Engineer task
 
-- **后端 Agent 编排**
-  - FastAPI 提供 Task / Run / Approval / Prompt / Data / Catalog / Knowledge / Provider API
-  - `AgentOrchestrator` 负责执行 Agent loop
-  - 通过 `litellm` 对接当前激活的模型提供方
-  - 支持 Gemini / Claude / GPT provider 切换
-  - 自动记录每次工具调用 ToolCall
-  - 只读工具直接执行，写操作工具进入人工审批
+## Core Capabilities
 
-- **工具能力（共 22 个）**
+### Tooling
 
-  DB 探索类（只读）：
-  - `list_tables`: 列出数据库所有表
-  - `get_dataset_catalog(table_name)`: 从共享 Data Catalog 语义层读取表业务说明、字段解释、freshness、ticker coverage、sample rows 和数据质量摘要
-  - `describe_table(table_name)`: 返回表结构（列名/类型/nullable）、行数、最多 3 行 sample data
-  - `list_tickers`: 列出 `demo_prices` 中所有 ticker 及日期范围和记录数
-  - `query_db(sql)`: 执行只读 SELECT，最多返回 100 行；已内置表白名单、危险 SQL 关键字拦截、`policy/scope` 审计标记
+The system exposes 22 tools across:
 
-  DB 分析类（只读）：
-  - `get_price_stats(ticker, days)`: 统计摘要 — avg_return、volatility、max_drawdown、total_pnl、price_change_pct
-  - `check_data_freshness(table_name)`: 数据新鲜度检查 — 最新记录时间、距今天数、fresh/stale 判断
-  - `get_missing_dates(ticker, start_date, end_date)`: 时序缺口检测 — 缺失工作日列表 + 覆盖率 %
-  - `detect_price_anomalies(ticker, days, z_threshold)`: 收益率异常值检测（Z-score 超阈值的日期）
-  - `compare_tickers(tickers, days)`: 多 ticker 对比 — Pearson 相关矩阵 + 各 ticker 核心统计
+- database exploration
+- database analytics
+- controlled database writes
+- market data retrieval
+- documentation retrieval
+- GitHub and Kubernetes checks
+- platform write actions gated by approval
 
-  DB 写操作（需人工审批，审批通过后真正执行 SQL）：
-  - `insert_price_data(ticker, date, close, ...)`: 写入单行价格记录，触发审批流程
-  - `update_price_data(ticker, date, close?, returns?, pnl?)`: 修正已有价格记录（close/returns/pnl 任意组合），触发审批流程；典型用法：`detect_price_anomalies` 发现异常后定点修复
-  - `delete_prices(ticker, before_date?)`: 删除价格记录，触发审批流程
-  - `backfill_market_data(ticker, days)`: 从 Yahoo Finance 批量拉取行情并一次性写入 `demo_prices`，触发审批流程
+Examples:
 
-  外部工具：
-  - `fetch_market_data(ticker, days)`: 从 Yahoo Finance 拉取最近日线数据并返回结构化结果（只读，不写库）
-  - `retrieve_docs(query)`: 优先从内置 Knowledge Docs 的 pgvector chunk embedding 索引检索文档/SOP/runbook，并返回 sources；如果知识库无命中且未配置 Memex，则回退 mock
-  - `check_github_status(repo)`: GitHub 状态检查；未配置 token 时返回 mock 结果
-  - `check_copilot_k8s_status()`: 只读检查本地 `investment-copilot-demo` namespace 下 Copilot 自身的 backend/frontend/postgres pod、service、PVC、warning events 和 backend `/health`；在非 k3s 环境下会优雅返回 `k8s_unavailable`
-  - `check_k8s_status(namespace)`: K8s 状态检查；未配置 Memex 时返回 mock 结果
+- `query_db(sql)` with SELECT-only enforcement, table allowlist, blocked keyword checks, and audit scope markers
+- `get_dataset_catalog(table_name)` to expose shared semantic metadata to both users and the agent
+- `retrieve_docs(query)` for pgvector-backed knowledge retrieval
+- `check_copilot_k8s_status()` for namespace-scoped local k3s self-checks
 
-  高风险写操作（需人工审批）：
-  - `write_code` / `create_pr` / `trigger_deploy`: 代码/PR/部署操作，默认要求人工审批
+### Data and storage
 
-- **数据与存储**
-  - PostgreSQL 存储 Task、AgentRun、ToolCall、ApprovalRequest、PromptTemplate、PromptVersion、DemoPrice、DatasetCatalog
-  - PostgreSQL 也存储内置知识文档 `knowledge_documents` 和检索切片 `knowledge_chunks`
-  - 启动时自动建表
-  - `demo_prices` 启动时从 Yahoo Finance 拉取 MSFT/AAPL/GOOGL 真实日线数据入库，returns/PnL 由真实 close 推导，不再随机生成
-  - 启动时自动 seed 4 篇示例 Knowledge Docs，并发布成可检索 chunks
+- PostgreSQL stores tasks, runs, tool calls, approvals, prompts, knowledge documents, knowledge chunks, evaluation records, and demo price data
+- `demo_prices` is populated from real Yahoo Finance daily data for MSFT, AAPL, and GOOGL
+- knowledge documents are chunked and indexed for retrieval
 
-- **测试**
-  - 后端 pytest 覆盖 Task、Approval、MCP Client、Agent loop、RAG retrieval、`_execute_approved_write` 关键逻辑
-  - 前端 Vitest 覆盖基础组件交互
-  - 前端 Playwright E2E 覆盖 Workspace、Approval、Knowledge Docs、Data Catalog 主流程
-  - 后端内置 `e2e-mock` deterministic provider，避免 E2E 依赖真实 LLM 输出波动
-  - 前端 `npm run build` 可通过
+### Prompt and evaluation
 
-## 当前技术栈
+- role-based prompt routing with persistent prompt versions
+- reusable task templates for both roles
+- prompt evaluation benchmark support with fixed benchmark tasks and version comparison
 
-- **Frontend:** React + TypeScript + Vite + React Query + Recharts + Tailwind CSS
-- **Backend:** FastAPI + SQLModel + SQLAlchemy Async + PostgreSQL + litellm
-- **Database:** PostgreSQL + pgvector
-- **Agent / Tool Layer:** 自定义工具封装 + 预留 Memex / MCP 集成入口
-- **Prompt Governance:** Prompt Template / Prompt Version / Active Version 管理 + 基于 Role Profile 的 Prompt 路由 + Run 绑定 Prompt Version
+## Tech Stack
 
-## 后端四层智能模块 + 平台底座
+- **Frontend:** React, TypeScript, Vite, TanStack Query, Recharts, Tailwind CSS
+- **Backend:** FastAPI, SQLModel, SQLAlchemy Async, PostgreSQL, litellm
+- **Vector retrieval:** pgvector
+- **Tool layer:** custom tool registry with MCP-style integration boundaries
+- **Deployment:** Docker Compose and local k3s demo manifests
 
-当前后端目录按“平台底座 + 四层智能模块”组织：
+## Architecture
 
-- `backend/app/api`, `backend/app/db`, `backend/app/models`, `backend/app/core`: 平台底座
-- `backend/app/agent`: Agent Orchestration Layer，保留单 Agent 编排
-- `backend/app/tools`: MCP Tool Execution Layer，统一工具注册和审批策略
-- `backend/app/knowledge`: Knowledge Layer，先提供轻量知识检索入口
-- `backend/app/prompts`: Role-based Prompt Layer，同一个 Agent 按 `role_profile` 路由系统提示词
+The backend is organized into a platform base plus four intelligent layers:
 
-V1 默认角色是 `financial_researcher`，同时保留 `financial_data_engineer` 的 Prompt 路由扩展口；两种角色暂时共享同一套 Tool Set 和 Tool Policy。
+- `backend/app/api`, `backend/app/db`, `backend/app/models`, `backend/app/core`
+- `backend/app/agent`
+- `backend/app/tools`
+- `backend/app/knowledge`
+- `backend/app/prompts`
 
-## Agent 与 MCP/Tool 的职责边界
+See:
 
-- **Agent 负责决策和编排**
-  - 理解用户任务
-  - 选择是否先查本地 DB、是否需要补充文档检索、是否需要联网拉行情
-  - 判断写操作是否应该进入审批
-  - 汇总工具结果并生成 Final Summary
+- [docs/architecture.md](docs/architecture.md)
 
-- **Tool / MCP 负责具体执行**
-  - `query_db` 负责真正执行只读 SQL，并在 Tool 层先做 SELECT-only、表白名单、危险 SQL 关键字拦截和 `policy/scope` 标注
-  - `fetch_market_data` 负责请求外部行情接口并解析返回数据
-  - `retrieve_docs` / `check_copilot_k8s_status` / `check_k8s_status` / `check_github_status` 负责访问对应系统或 mock / graceful fallback
+## Local Development
 
-当前 `fetch_market_data` 先放在后端本地 tool adapter 里实现，架构归属上属于 **Tool/MCP 层能力**。后续如果要拆成独立 MCP server，可以在不大改 Agent 决策逻辑的前提下迁移。
-
-## Role Profile 和 Prompt 路由
-
-- `Task.role_profile` 决定本次 Run 使用哪个角色提示词
-- V1 默认 `financial_researcher`
-- 暂时只有一个 `AgentOrchestrator`，不是多 Agent 架构
-- Tool Policy 不按角色拆分，仍然是只读工具直接执行、写操作进入审批
-- `financial_researcher` 默认聚焦研究报告、收益对比、趋势解释和数据 caveat，不主动检查 GitHub/CI/K8s
-- `financial_data_engineer` 默认聚焦数据新鲜度、ticker coverage、schema/fallback 验证和受控修复建议；如果用户明确要求 Copilot 平台自检，会优先调用 `check_copilot_k8s_status`
-
-## 本地启动
-
-### 1. 后端
+### Backend
 
 ```bash
 cd backend
@@ -156,9 +163,7 @@ POETRY_VIRTUALENVS_IN_PROJECT=true poetry install --no-root
 POETRY_VIRTUALENVS_IN_PROJECT=true poetry run uvicorn app.main:app --host 127.0.0.1 --port 8010
 ```
 
-后端会读取 `backend/.env` 中的数据库和模型配置。
-
-### 2. 前端
+### Frontend
 
 ```bash
 cd frontend
@@ -166,107 +171,53 @@ npm install
 VITE_API_URL=http://127.0.0.1:8010 npm run dev -- --host 127.0.0.1 --port 3001
 ```
 
-然后访问：
+Open:
 
-- 前端页面: `http://127.0.0.1:3001`
-- 后端健康检查: `http://127.0.0.1:8010/health`
+- Frontend: `http://127.0.0.1:3001`
+- Backend health: `http://127.0.0.1:8010/health`
 
-### 2.1 前端 E2E 测试
-
-Playwright E2E 默认使用 `e2e-mock` deterministic provider 来验证“UI -> API -> Agent 状态流转 -> 审批 -> 最终渲染”的主链路，而不是测试真实 LLM 的随机输出。
+### Playwright E2E
 
 ```bash
 cd frontend
 npm run test:e2e
 ```
 
-### 3. Docker Compose + Tailscale 启动
+The E2E suite uses an internal deterministic `e2e-mock` provider so that UI and approval flows can be tested without depending on nondeterministic LLM outputs.
 
-当前 `docker-compose.yml` 已经支持通过 `TAILSCALE_HOST_IP` 绑定到本机回环地址或 Tailscale IP，并在后端启动时自动执行 migration + demo seed。
+### Docker Compose
 
 ```bash
 cd /path/to/investment-research-copilot
 docker-compose up -d --build
 ```
 
-默认访问地址：
+By default:
 
-- 前端页面: `http://127.0.0.1:3001`
-- 后端健康检查: `http://127.0.0.1:8010/health`
+- Frontend: `http://127.0.0.1:3001`
+- Backend: `http://127.0.0.1:8010`
 - PostgreSQL: `127.0.0.1:5433`
 
-Compose 启动时后端会按顺序执行：
+You can switch to a Tailscale or LAN address by changing `TAILSCALE_HOST_IP` in `.env`.
 
-1. `python scripts/migrate.py`
-2. `python scripts/seed_demo_data.py`：从 Yahoo Finance 拉取真实日线行情并刷新 `demo_prices`
-3. `uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload`
+### Local k3s demo
 
-LLM provider 配置会从宿主机只读挂载到容器内 `/providers/providers.local.json`。公开仓库不内置真实 provider 文件，请通过 `.env` 里的 `LLM_PROVIDERS_FILE_HOST` 指向你本机的配置文件。
+The repository also includes `deploy/k8s/` manifests and a release script for running the Copilot in a local k3s namespace. This exists to demonstrate controlled runtime tool integration, not to claim production cloud parity.
 
-### 4. 本地 k3s 部署（Copilot Self-Check Demo）
+See:
 
-仓库已新增 [deploy/k8s](deploy/k8s) manifests，用于把这个 Copilot 部署到本机 k3s 的 `investment-copilot-demo` namespace。
+- [deploy/k8s/README.md](deploy/k8s/README.md)
 
-这个部署形态的重点不是引入一套泛运维平台故事，而是展示：
+## Public Documentation
 
-- Agent 的 Tool Layer 可以接入真实 K8s 运维工具
-- `check_copilot_k8s_status` 只检查 Copilot 自己的 namespace，权限是 namespace-scoped read-only RBAC
-- Data Engineer 可以运行 `Copilot k3s self-check` 任务，把 pod/service/PVC/event/health probe 结果整理成 Markdown 诊断报告
+- [docs/architecture.md](docs/architecture.md) — architecture, execution flow, tool system, and directory structure
+- [docs/zh/README.zh.md](docs/zh/README.zh.md) — Chinese version of the public README
+- [docs/zh/architecture.zh.md](docs/zh/architecture.zh.md) — Chinese version of the public architecture document
 
-详细 YAML 和 apply 步骤见 [deploy/k8s/README.md](deploy/k8s/README.md)。
+## Known Limitations
 
-## 核心业务对象说明
-
-- **Task**
-  - 用户提交的一条研究/分析需求
-  - 例如“对比 AAPL 和 GOOGL 最近 60 天收益”
-  - 通过 `role_profile` 声明角色视角，默认 `financial_researcher`
-
-- **AgentRun**
-  - 某个 Task 的一次 Agent 执行实例
-  - 记录状态、使用的 Prompt Version、渲染后的 System Prompt、最终总结、开始/结束时间
-
-- **ToolCall**
-  - 一次具体工具调用记录
-  - 例如执行了一条 SQL，或者做了一次文档检索
-
-- **ApprovalRequest**
-  - 高风险写操作的人审请求
-  - 例如写代码、创建 PR、触发部署
-
-- **PromptTemplate / PromptVersion**
-  - 管理可版本化的 `Role Prompts` 和 `Task Templates`
-  - `prompt_kind = role_prompt` 时作为角色系统提示词，由 Agent Run 按 `Task.role_profile` 路由
-  - `prompt_kind = task_template` 时作为 Workspace 可复用任务模板，用来减少重复输入
-  - 每次 Run 会绑定当时实际启用的 Prompt Version，方便审计和对比
-
-- **KnowledgeDocument / KnowledgeChunk**
-  - `KnowledgeDocument` 是内置文档平台里的 Markdown 原始知识
-  - `KnowledgeChunk` 是发布后生成的检索切片，按 `role_profile` 和 `knowledge_scope` 过滤召回
-  - 当前 V1 已使用 `pgvector` embedding 检索；默认通过 `api-proxy-embedding` 调用 OpenAI-compatible `text-embedding-3-small` 生成 1536 维向量，若 embedding provider 不可用会自动回退到本地 `local_hashing / hashing-1536`
-
-- **DatasetCatalog**
-  - 描述业务表的 display name、业务说明、owner role、domain、字段解释和默认时间/实体列
-  - `/catalog` API 会在元数据之上聚合 schema、freshness、ticker coverage、sample rows 和数据质量摘要
-  - 同一份元数据也会通过 `get_dataset_catalog` 暴露给 Agent，实现“人和 Agent 共用一层 catalog 语义”
-
-## 文档
-
-| 文档 | 说明 |
-|------|------|
-| [docs/architecture.md](docs/architecture.md) | 系统架构图、数据流、工具体系、目录结构 |
-| [docs/jd-mapping.md](docs/jd-mapping.md) | JD 能力点逐条对应项目实现，含简历 Bullet |
-| [docs/roadmap.md](docs/roadmap.md) | V1/V2/V3 分阶段路线图和验收标准 |
-
-## 当前已知限制
-
-- `retrieve_docs` 当前 V1 已使用 `pgvector` 向量检索，默认 embedding provider 是 `api-proxy-embedding / text-embedding-3-small`；如果该 provider 不可用会自动 fallback 到 `local_hashing / hashing-1536`，如果本地知识库无命中且未配置 Memex MCP，会回退 mock
-- `check_k8s_status` 在未配置 Memex MCP 时会返回 mock
-- `check_copilot_k8s_status` 只面向本地 k3s 部署自检；在 Docker Compose / 非集群运行环境里会返回 `k8s_unavailable`，这是预期的优雅降级行为
-- `check_github_status` 在未配置 `GITHUB_TOKEN` 时会返回 mock
-- 如果 Docker 环境里没有正确挂载 provider 配置文件，Agent LLM 调用会失败；当前 compose 默认从宿主机 `LLM_PROVIDERS_FILE_HOST` 只读挂载
-- `fetch_market_data` 只读拉取并返回数据给 Agent；如需持久化请让 Agent 调用 `backfill_market_data`（需审批）
-- 审批通过/拒绝后，`AgentOrchestrator` 会自动注入审批决策摘要消息，LLM 得知结果后继续完成任务；等待审批的 poll 不占用 Agent 迭代次数；Agent loop 最大 LLM 调用次数为 20 次；超限时 Run 标记为 `failed`
-- 前端 Run Detail 目前展示的是一次 Run 的执行结果，还没有做完整对话消息轨迹回放
-- Workspace 右侧结果图表会按 ticker 分开渲染；如果 SQL 返回多 ticker 混合行，会拆成多个单 ticker 图表，避免跨 ticker 锯齿连线
-- 如果你希望通过 Tailscale 或局域网访问，而不是只在本机回环地址上暴露服务，请把 `.env` 里的 `TAILSCALE_HOST_IP` 改成目标机器的地址
+- `check_k8s_status` still falls back to mock behavior when Memex MCP is not configured
+- `check_github_status` returns mock output when `GITHUB_TOKEN` is not configured
+- `check_copilot_k8s_status` is intentionally scoped to the local demo namespace
+- `fetch_market_data` is read-only; persistent writes should go through `backfill_market_data` and the approval path
+- the run detail view is still execution-centric and does not yet provide a full chat transcript replay

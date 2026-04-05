@@ -1,305 +1,320 @@
-# 系统架构文档
+# Architecture Documentation
 
-## 项目定位
+Chinese version: [zh/architecture.zh.md](zh/architecture.zh.md)
 
-**Investment Research Copilot** 是一个面向投资研究和数据工程场景的 Agentic AI 全栈项目。用户通过自然语言提交研究或数据分析任务，后端 Agent 自动规划工具调用链路，高风险写操作进入人工审批闭环，最终输出结构化分析报告和图表。
+## Project Positioning
+
+**Investment Research Copilot** is an agentic AI full-stack project for investment research and data-engineering workflows. Users submit research or analytical tasks in natural language, the backend agent plans a tool-calling chain automatically, risky write operations are routed through a human approval loop, and the system returns structured summaries and charts.
 
 ---
 
-## 系统整体架构
+## Overall System Architecture
 
 ```
 ┌─────────────────────────────────────────────────────────────────────┐
-│                         用户浏览器 / 前端                             │
+│                        Browser / Frontend UI                        │
 │                                                                     │
 │  ┌───────────────┐  ┌────────────────┐  ┌──────────────────────┐   │
 │  │ Agent Workspace│  │   Run Detail   │  │ Prompt/Knowledge/    │   │
 │  │               │  │                │  │   Data Catalog        │   │
-│  │ 任务输入       │  │ Tool Timeline  │  │                      │   │
-│  │ 角色选择       │  │ System Prompt  │  │ Role Prompts         │   │
-│  │ 任务模板快捷键 │  │ Knowledge Evi. │  │ Task Templates       │   │
-│  │ 审批卡片       │  │ Final Summary  │  │ Knowledge Docs       │   │
-│  │ Ticker 图表   │  │ Approval Log   │  │ RAG Search + Table   │   │
+│  │ Task input     │  │ Tool Timeline  │  │                      │   │
+│  │ Role selection │  │ System Prompt  │  │ Role Prompts         │   │
+│  │ Task templates │  │ Knowledge Evi. │  │ Task Templates       │   │
+│  │ Approval cards │  │ Final Summary  │  │ Knowledge Docs       │   │
+│  │ Ticker charts  │  │ Approval Log   │  │ RAG Search + Table   │   │
 │  └───────┬───────┘  └───────┬────────┘  └──────────┬───────────┘   │
 │          │  React + TypeScript + Vite + TanStack Query + Recharts   │
 └──────────┼──────────────────┼──────────────────────┼───────────────┘
            │   REST API       │                       │
            ▼   (HTTP/JSON)    ▼                       ▼
 ┌─────────────────────────────────────────────────────────────────────┐
-│                      FastAPI 后端 (Python 3.12)                      │
+│                     FastAPI Backend (Python 3.12)                   │
 │                                                                     │
 │  ┌──────────────────────────────────────────────────────────────┐   │
-│  │                     API 路由层 (平台底座)                      │   │
+│  │                    API Route Layer (platform base)           │   │
 │  │  /tasks  /runs  /approvals  /prompts  /providers  /data      │   │
 │  │  /knowledge  /catalog  /health                                │   │
 │  └──────────────────────────┬───────────────────────────────────┘   │
 │                             │                                       │
 │  ┌──────────────────────────▼───────────────────────────────────┐   │
-│  │                  四层智能模块                                  │   │
+│  │                    Four Intelligent Layers                   │   │
 │  │                                                              │   │
 │  │  ┌─────────────────────────────────────────────────────┐    │   │
 │  │  │          Agent Orchestration Layer                  │    │   │
 │  │  │  AgentOrchestrator                                  │    │   │
-│  │  │  • 接收 Task，加载 Prompt Version                   │    │   │
-│  │  │  • LLM 调用循环（最多 20 轮）                        │    │   │
-│  │  │  • 解析 tool_calls，分发到工具层                     │    │   │
-│  │  │  • 审批等待与恢复（注入决策摘要消息）                  │    │   │
-│  │  │  • 持久化 ToolCall / AgentRun / final summary       │    │   │
+│  │  │  • accepts Tasks and loads Prompt Versions          │    │   │
+│  │  │  • runs the LLM loop (up to 20 turns)               │    │   │
+│  │  │  • parses tool_calls and dispatches to tools        │    │   │
+│  │  │  • waits for approvals and resumes with decision    │    │   │
+│  │  │    summary messages                                 │    │   │
+│  │  │  • persists ToolCalls, AgentRuns, and final summary │    │   │
 │  │  └──────────────────────┬──────────────────────────────┘    │   │
 │  │                         │                                   │   │
 │  │  ┌──────────────────────▼──────────────────────────────┐    │   │
 │  │  │          MCP Tool Execution Layer                   │    │   │
 │  │  │  TOOL_REGISTRY (22 tools)                           │    │   │
 │  │  │                                                     │    │   │
-│  │  │  DB 探索    │ DB 分析        │ DB 写（需审批→真执行）  │    │   │
-│  │  │  list_tables│ get_price_stats│ insert_price_data     │    │   │
-│  │  │  get_dataset│ check_data_   │ update_price_data      │    │   │
-│  │  │   _catalog  │   freshness   │ delete_prices          │    │   │
-│  │  │  describe_  │ get_missing_  │ backfill_market_data   │    │   │
-│  │  │    table    │   dates       │                        │    │   │
-│  │  │  list_      │ detect_price_ │ 平台写（需审批）        │    │   │
-│  │  │    tickers  │   anomalies   │ write_code             │    │   │
-│  │  │  query_db   │ compare_      │ create_pr              │    │   │
-│  │  │             │   tickers     │ trigger_deploy         │    │   │
-│  │  │             │               │                        │    │   │
-│  │  │             │               │ 外部工具（只读）         │    │   │
-│  │  │             │               │ fetch_market_data      │    │   │
-│  │  │             │               │ check_github_status    │    │   │
-│  │  │             │               │ check_copilot_k8s_     │    │   │
-│  │  │             │               │   status               │    │   │
-│  │  │             │               │ check_k8s_status       │    │   │
-│  │  │             │               │ retrieve_docs          │    │   │
+│  │  │  DB discovery  │ DB analysis     │ DB writes        │    │   │
+│  │  │  list_tables   │ get_price_stats │ (approval → real │    │   │
+│  │  │  get_dataset_  │ check_data_     │ execution)       │    │   │
+│  │  │    catalog     │   freshness     │ insert_price_data│    │   │
+│  │  │  describe_table│ get_missing_    │ update_price_data│    │   │
+│  │  │  list_tickers  │   dates         │ delete_prices    │    │   │
+│  │  │  query_db      │ detect_price_   │ backfill_market_ │    │   │
+│  │  │                │   anomalies     │   data           │    │   │
+│  │  │                │ compare_tickers │                  │    │   │
+│  │  │                                                     │    │   │
+│  │  │  Platform writes (approval)     │ External read tools│    │   │
+│  │  │  write_code                     │ fetch_market_data │    │   │
+│  │  │  create_pr                      │ check_github_     │    │   │
+│  │  │  trigger_deploy                 │   status          │    │   │
+│  │  │                                 │ check_copilot_    │    │   │
+│  │  │                                 │   k8s_status      │    │   │
+│  │  │                                 │ check_k8s_status  │    │   │
+│  │  │                                 │ retrieve_docs     │    │   │
 │  │  └──────────────────────┬──────────────────────────────┘    │   │
 │  │                         │                                   │   │
 │  │  ┌──────────────────────▼──────────────────────────────┐    │   │
 │  │  │          Knowledge Layer                            │    │   │
 │  │  │  retrieve_knowledge(query, role_profile, scope)     │    │   │
-│  │  │  • pgvector cosine distance top-k 检索              │    │   │
-│  │  │  • 按 role_profile / knowledge_scope 过滤           │    │   │
-│  │  │  • 返回 chunk content / score / source document     │    │   │
-│  │  │  • embedding: api-proxy-embedding → fallback local  │    │   │
+│  │  │  • pgvector cosine-distance top-k retrieval         │    │   │
+│  │  │  • filters by role_profile / knowledge_scope        │    │   │
+│  │  │  • returns chunk content / score / source document  │    │   │
+│  │  │  • embedding: api-proxy-embedding → local fallback  │    │   │
 │  │  └──────────────────────┬──────────────────────────────┘    │   │
 │  │                         │                                   │   │
 │  │  ┌──────────────────────▼──────────────────────────────┐    │   │
 │  │  │          Role-based Prompt Layer                    │    │   │
 │  │  │  resolve_prompt_for_role(role_profile)              │    │   │
-│  │  │  • 按 role 查 active PromptVersion                  │    │   │
-│  │  │  • financial_researcher: 研究分析、结论归纳           │    │   │
-│  │  │  • financial_data_engineer: 数据质量、pipeline 诊断  │    │   │
-│  │  │  • Run 绑定实际使用的 Prompt Version ID              │    │   │
+│  │  │  • resolves active PromptVersion by role            │    │   │
+│  │  │  • financial_researcher: research analysis and      │    │   │
+│  │  │    conclusion synthesis                             │    │   │
+│  │  │  • financial_data_engineer: data quality and        │    │   │
+│  │  │    pipeline diagnosis                               │    │   │
+│  │  │  • binds the actual Prompt Version ID to each run   │    │   │
 │  │  └─────────────────────────────────────────────────────┘    │   │
 │  └──────────────────────────────────────────────────────────────┘   │
 └──────────────────────────────┬──────────────────────────────────────┘
                                │  SQLAlchemy Async + asyncpg
                                ▼
 ┌─────────────────────────────────────────────────────────────────────┐
-│                   PostgreSQL 16 + pgvector                          │
+│                  PostgreSQL 16 + pgvector                          │
 │                                                                     │
-│  业务状态表                    │  知识库                             │
-│  tasks                        │  knowledge_documents                │
-│  agent_runs                   │  knowledge_chunks (embedding 1536d) │
-│  tool_calls                   │                                     │
-│  approval_requests            │  Prompt 管理                        │
-│                               │  prompt_templates                   │
-│  行情数据                      │  prompt_versions                    │
-│  demo_prices                  │  数据资产语义层                      │
-│  dataset_catalog              │                                     │
+│  Stateful business tables         │  Knowledge store                │
+│  tasks                            │  knowledge_documents            │
+│  agent_runs                       │  knowledge_chunks               │
+│  tool_calls                       │   (embedding 1536d)             │
+│  approval_requests                │                                 │
+│                                   │  Prompt management              │
+│  Market data                      │  prompt_templates               │
+│  demo_prices                      │  prompt_versions                │
+│  dataset_catalog                  │  dataset semantic layer         │
 └─────────────────────────────────────────────────────────────────────┘
            │                          │                    │
            ▼                          ▼                    ▼
 ┌──────────────────┐   ┌─────────────────────┐   ┌──────────────────┐
-│   LLM Providers  │   │   外部数据/平台服务   │   │ Embedding Provider│
-│   (via litellm)  │   │                     │   │                  │
-│                  │   │  Yahoo Finance API  │   │ api-proxy-       │
-│  Gemini 3 Pro   │   │  GitHub API         │   │   embedding      │
-│  Claude Sonnet  │   │  K8s / Argo CD      │   │ (text-embedding- │
-│  GPT-5          │   │  (via Memex MCP)    │   │  3-small)        │
-│                  │   │                     │   │ ↓ fallback       │
-│  aicanapi.com   │   │                     │   │ local_hashing    │
-│  代理转发        │   │                     │   │  -1536           │
+│   LLM Providers  │   │ External data /     │   │ Embedding        │
+│   (via litellm)  │   │ platform services   │   │ Provider         │
+│                  │   │                     │   │                  │
+│  Gemini 3 Pro    │   │ Yahoo Finance API   │   │ api-proxy-       │
+│  Claude Sonnet   │   │ GitHub API          │   │   embedding      │
+│  GPT-5           │   │ K8s / Argo CD       │   │ (text-embedding- │
+│                  │   │ (via Memex MCP)     │   │  3-small)        │
+│  aicanapi.com    │   │                     │   │ ↓ fallback       │
+│  proxy forwarding│   │                     │   │ local_hashing-   │
+│                  │   │                     │   │ 1536             │
 └──────────────────┘   └─────────────────────┘   └──────────────────┘
 ```
 
 ---
 
-## 核心数据流：一次 Agent Run 的完整生命周期
+## Core Data Flow: Full Lifecycle of an Agent Run
 
-首页 `Show Detailed Architecture` 展示的是一张面向演示的 sequence diagram。它把真实执行链路压缩成五条 lifeline：
+The `Show Detailed Architecture` section on the Home page displays a presentation-oriented sequence diagram. It compresses the real runtime path into five lifelines:
 
-- **Frontend UI**：提交任务、轮询 Run 状态、展示 Final Summary / Tool Timeline / Knowledge Evidence
-- **Agent Orchestrator**：按角色加载 active prompt，驱动 LLM tool-calling loop，处理审批等待和恢复
-- **MCP Tool Layer**：通过 `TOOL_REGISTRY` 分发 `query_db`、`retrieve_docs`、`get_dataset_catalog`、`check_copilot_k8s_status` 等工具，并执行只读/写入策略
-- **Knowledge + Prompt**：负责 `resolve_prompt_for_role(...)` 和 `retrieve_docs(...)` 对应的 prompt 路由与 pgvector RAG 检索
-- **Postgres + K8s**：PostgreSQL/pgvector 持久化业务状态、Prompt、Catalog、Knowledge chunks；本地 k3s 提供 `check_copilot_k8s_status` 的只读运行状态
+- **Frontend UI**: submits tasks, polls run state, and renders Final Summary, Tool Timeline, and Knowledge Evidence
+- **Agent Orchestrator**: loads the active role prompt, drives the LLM tool-calling loop, and handles approval waiting/resume
+- **MCP Tool Layer**: dispatches `query_db`, `retrieve_docs`, `get_dataset_catalog`, `check_copilot_k8s_status`, and other tools through `TOOL_REGISTRY`, enforcing read/write policy boundaries
+- **Knowledge + Prompt**: handles prompt routing through `resolve_prompt_for_role(...)` and pgvector RAG retrieval through `retrieve_docs(...)`
+- **Postgres + K8s**: PostgreSQL/pgvector persists run state, prompts, catalog metadata, and knowledge chunks; local k3s provides read-only runtime state for `check_copilot_k8s_status`
 
-这张图里有两个**简化抽象**需要理解：
+There are two intentional abstractions in the diagram:
 
-- `Agent Orchestrator` 这条 lifeline **合并了 FastAPI API Router + 后台 AgentOrchestrator**
-  - 所以 `01 Create Task + AgentRun` 实际上先落到 `/tasks` 和 `/tasks/{id}/run` API，再由后台 orchestrator 接手
-  - `12/13 Poll GET /runs/:id and /tool-calls` 也是 UI 轮询 API，再返回 Run/ToolCall 数据
-- `05/06` 和 `07/08` 是 **optional branches**
-  - LLM 这一轮如果选的是 DB/K8s/Catalog 类工具，就走 `05/06`
-  - 如果选的是 `retrieve_docs`，就走 `07/08`
-  - 实际 Agent loop 中这两个分支可以跨多轮交替出现，不是每次 run 都固定按一条单一路径走完
+- The `Agent Orchestrator` lifeline **combines the FastAPI API router and the background AgentOrchestrator**
+  - `01 Create Task + AgentRun` first hits `/tasks` and `/tasks/{id}/run`, then hands off to the background orchestrator
+  - `12/13 Poll GET /runs/:id and /tool-calls` also means the UI is polling APIs and receiving run/tool-call data back
+- `05/06` and `07/08` are **optional branches**
+  - If the LLM selects a DB/K8s/Catalog tool in that turn, the flow goes through `05/06`
+  - If it selects `retrieve_docs`, the flow goes through `07/08`
+  - In the real agent loop these branches can alternate across turns; they are not a single rigid path that every run must execute
 
-如果要按图从上到下口头讲，一条主线就是：
+If you narrate the diagram top-to-bottom, the main storyline is:
 
-1. UI 创建 Task + AgentRun，并传入 `role_profile`
-2. Agent 根据 `role_profile` 调 `resolve_prompt_for_role(...)` 拿到 `system_prompt` 和 `prompt_version_id`
-3. Agent 进入 LLM tool-calling loop，选择下一个工具并通过 `TOOL_REGISTRY` 分发
-4. 如果是 DB/Catalog/K8s 工具，Tool Layer 去 Postgres 或本地 k3s 读取结构化状态
-5. 如果是知识检索工具，Tool Layer 调 `retrieve_docs(...)`，由 Knowledge Layer 做 pgvector top-k 检索并返回 sources/scores
-6. Tool Layer 把工具结果返回 Agent；如果触发写操作，则返回 ApprovalRequest / WriteToolError 并暂停等待人工决策
-7. Agent 在执行过程中**增量持久化** ToolCalls、Approvals、Prompt Version；run 结束时写入 Final Summary
-8. UI 通过 `/runs/{id}` 和 `/runs/{id}/tool-calls` 轮询状态，最终展示 Markdown 报告、图表、知识证据和审批轨迹
+1. The UI creates a Task and AgentRun, carrying `role_profile`
+2. The agent resolves `system_prompt` and `prompt_version_id` through `resolve_prompt_for_role(...)`
+3. The agent enters the LLM tool-calling loop and dispatches the next tool through `TOOL_REGISTRY`
+4. If the selected tool is DB/Catalog/K8s-oriented, the Tool Layer reads structured state from Postgres or local k3s
+5. If the selected tool is knowledge retrieval, the Tool Layer calls `retrieve_docs(...)`, and the Knowledge Layer returns pgvector top-k chunks with sources and scores
+6. The Tool Layer returns results to the agent; if a write path is requested, it returns ApprovalRequest / WriteToolError and pauses for a human decision
+7. The agent **persists ToolCalls, Approvals, and Prompt Version incrementally** during execution, then writes Final Summary when the run completes
+8. The UI polls `/runs/{id}` and `/runs/{id}/tool-calls` and finally displays the Markdown report, charts, knowledge evidence, and approval trail
 
 ```
-用户在 Workspace 提交任务
+The user submits a task in Workspace
         │
         ▼
-POST /tasks → 创建 Task (role_profile, description)
+POST /tasks → create Task (role_profile, description)
         │
         ▼
-POST /tasks/{id}/run → 创建 AgentRun，后台异步启动 AgentOrchestrator
+POST /tasks/{id}/run → create AgentRun and start AgentOrchestrator asynchronously
         │
         ▼
 ┌───────────────────────────────────────────────┐
 │           AgentOrchestrator._agent_loop       │
 │                                               │
-│  1. resolve_prompt_for_role → 加载 System Prompt│
-│     记录 prompt_version_id                    │
+│  1. resolve_prompt_for_role → load System Prompt│
+│     record prompt_version_id                  │
 │                                               │
 │  2. litellm.completion(messages, tools=TOOLS) │
-│     ↓ LLM 返回 tool_calls                     │
+│     ↓ LLM returns tool_calls                  │
 │                                               │
-│  3. 对每个 tool_call:                          │
-│     ├─ 只读工具 → call_tool() 立即执行          │
-│     │   记录 ToolCall(status=completed)        │
-│     └─ 写工具 → WriteToolError                 │
-│         创建 ApprovalRequest(pending)          │
-│         记录 ToolCall(status=blocked)          │
+│  3. For each tool_call:                       │
+│     ├─ read tool → call_tool() executes now   │
+│     │   persist ToolCall(status=completed)    │
+│     └─ write tool → WriteToolError            │
+│         create ApprovalRequest(pending)       │
+│         persist ToolCall(status=blocked)      │
 │         run.status = awaiting_approval        │
 │                                               │
-│  4. [等待] 独立 poll 循环等待审批（不占 LLM 迭代）│
+│  4. [wait] independent polling loop waits for │
+│     approval without consuming LLM turns      │
 │                                               │
-│  5. 用户在前端 approve/reject                  │
-│     → approvals.py 执行真实 SQL（write_db）   │
+│  5. User approves/rejects in the UI           │
+│     → approvals.py executes real SQL          │
+│       (write_db)                              │
 │     → ToolCall.status = approved/rejected     │
-│     → run.status = running                   │
+│     → run.status = running                    │
 │                                               │
-│  6. 注入审批决策摘要消息                        │
-│     继续 LLM 调用                             │
+│  6. Inject approval decision summary message  │
+│     and continue LLM execution                │
 │                                               │
 │  7. finish_reason=stop → _complete_run        │
-│     记录 final_summary                        │
-│     超迭代上限 → _fail_run (status=failed)    │
+│     persist final_summary                     │
+│     iteration limit exceeded → _fail_run      │
+│       (status=failed)                         │
 └───────────────────────────────────────────────┘
         │
         ▼
-前端轮询 GET /runs/{id} + /runs/{id}/tool-calls
-展示 Tool Timeline、Knowledge Evidence、Final Summary、图表
+Frontend polls GET /runs/{id} + /runs/{id}/tool-calls
+and renders Tool Timeline, Knowledge Evidence,
+Final Summary, and charts
 ```
 
 ---
 
-## 审批门控机制
+## Approval Gate
 
 ```
 REQUIRES_APPROVAL = {
-    write_code, create_pr, trigger_deploy,   # 平台写操作
-    write_db, modify_pipeline                 # 数据写操作
+    write_code, create_pr, trigger_deploy,   # platform writes
+    write_db, modify_pipeline                 # data writes
 }
 
-工具调用
+Tool call
     │
-    ├─ 工具名在 REQUIRES_APPROVAL？
-    │       YES → 直接 raise WriteToolError → ApprovalRequest(pending)
-    │       NO  → call_tool() 执行
+    ├─ Is the tool in REQUIRES_APPROVAL?
+    │       YES → raise WriteToolError immediately
+    │              → ApprovalRequest(pending)
+    │       NO  → call_tool()
     │               │
-    │               └─ 执行时抛出 WriteToolError？
+    │               └─ Does execution raise WriteToolError?
     │                       YES → ApprovalRequest(pending)
     │                       NO  → ToolCall(completed)
     │
     └─ run.status = awaiting_approval
             │
-            ├─ 用户 approve → 执行真实 SQL → ToolCall(approved) → run = running
-            └─ 用户 reject  → ToolCall(rejected) → run = running
+            ├─ user approves → execute real SQL
+            │                 → ToolCall(approved)
+            │                 → run = running
+            └─ user rejects  → ToolCall(rejected)
+                              → run = running
                     │
-                    └─ LLM 收到决策摘要 → 继续完成任务
+                    └─ LLM receives a decision summary
+                       and continues the task
 ```
 
 ---
 
-## 工具体系（22 个）
+## Tool Inventory (22 tools)
 
-### DB 探索类（只读）
-| 工具 | 功能 |
-|------|------|
-| `list_tables` | 列出数据库所有表 |
-| `get_dataset_catalog(table_name)` | 读取共享 Data Catalog 语义元数据、字段解释、freshness、ticker coverage、sample rows |
-| `describe_table(name)` | 表结构、行数、sample data |
-| `list_tickers` | demo_prices 中的 ticker 及日期范围 |
-| `query_db(sql)` | 自由 SELECT，最多 100 行 |
+### DB discovery tools (read-only)
+| Tool | Function |
+|------|----------|
+| `list_tables` | Lists all database tables |
+| `get_dataset_catalog(table_name)` | Reads shared Data Catalog metadata, field descriptions, freshness, ticker coverage, and sample rows |
+| `describe_table(name)` | Returns schema, row count, and sample data |
+| `list_tickers` | Returns ticker coverage and date ranges in `demo_prices` |
+| `query_db(sql)` | Guardrailed free-form SELECT, capped at 100 rows |
 
-### DB 分析类（只读）
-| 工具 | 功能 |
-|------|------|
+### DB analysis tools (read-only)
+| Tool | Function |
+|------|----------|
 | `get_price_stats(ticker, days)` | avg_return / volatility / max_drawdown / PnL |
-| `check_data_freshness(table)` | 最新记录时间、fresh/stale 判断 |
-| `get_missing_dates(ticker, start, end)` | 时序缺口检测，覆盖率 % |
-| `detect_price_anomalies(ticker, days, z)` | 收益率异常值（Z-score 超阈值） |
-| `compare_tickers(tickers, days)` | Pearson 相关矩阵 + 多 ticker 核心统计 |
+| `check_data_freshness(table)` | Latest record time and fresh/stale status |
+| `get_missing_dates(ticker, start, end)` | Detects time-series gaps and coverage percentage |
+| `detect_price_anomalies(ticker, days, z)` | Return outliers beyond a Z-score threshold |
+| `compare_tickers(tickers, days)` | Pearson correlation matrix plus cross-ticker summary stats |
 
-### DB 写操作（需人工审批，审批通过后真正执行 SQL）
-| 工具 | 功能 |
-|------|------|
-| `insert_price_data(ticker, date, close, ...)` | 写入单行价格记录 |
-| `update_price_data(ticker, date, close?, returns?, pnl?)` | 修正已有价格记录，任意字段组合 |
-| `delete_prices(ticker, before_date?)` | 删除价格记录 |
-| `backfill_market_data(ticker, days)` | Yahoo Finance 批量拉取并写入 demo_prices |
+### DB write tools (approval-gated; real SQL runs only after approval)
+| Tool | Function |
+|------|----------|
+| `insert_price_data(ticker, date, close, ...)` | Inserts a single market-data row |
+| `update_price_data(ticker, date, close?, returns?, pnl?)` | Corrects an existing row with arbitrary field combinations |
+| `delete_prices(ticker, before_date?)` | Deletes historical price records |
+| `backfill_market_data(ticker, days)` | Pulls Yahoo Finance data in bulk and writes it into `demo_prices` |
 
-### 外部工具（只读）
-| 工具 | 功能 |
-|------|------|
-| `fetch_market_data(ticker, days)` | Yahoo Finance 日线行情拉取 |
-| `retrieve_docs(query)` | pgvector RAG 知识文档检索 |
-| `check_github_status(repo)` | GitHub PR / CI 状态 |
-| `check_copilot_k8s_status()` | 仅检查本地 Copilot namespace 的 pod/service/PVC/events/backend health，自检工具，namespace-scoped read-only |
-| `check_k8s_status(namespace)` | K8s Pod 健康状态 |
+### External tools (read-only)
+| Tool | Function |
+|------|----------|
+| `fetch_market_data(ticker, days)` | Pulls Yahoo Finance daily bars |
+| `retrieve_docs(query)` | Runs pgvector RAG retrieval over knowledge documents |
+| `check_github_status(repo)` | Reads GitHub PR / CI state |
+| `check_copilot_k8s_status()` | Inspects only the local Copilot namespace for pods/services/PVCs/events/backend health; namespace-scoped read-only self-check tool |
+| `check_k8s_status(namespace)` | Reads generic Kubernetes pod health |
 
-### 平台写操作（需人工审批）
-| 工具 | 功能 |
-|------|------|
-| `write_code(file_path, content)` | 写入代码文件 |
-| `create_pr(title, body, branch)` | 创建 GitHub PR |
-| `trigger_deploy(app_name, revision)` | 触发 Argo CD 部署 |
-
----
-
-## 技术栈
-
-| 层次 | 技术 |
-|------|------|
-| **前端** | React 18 + TypeScript + Vite + TanStack Query + Recharts + Tailwind CSS |
-| **后端** | Python 3.12 + FastAPI + SQLModel + SQLAlchemy Async + asyncpg |
-| **LLM 接入** | litellm（支持 Gemini / Claude / GPT provider 切换） |
-| **数据库** | PostgreSQL 16 + pgvector（业务状态 + 向量检索一体） |
-| **向量检索** | pgvector cosine distance，1536 维 embedding |
-| **容器化** | Docker + Docker Compose，绑定 Tailscale IP |
-| **工具层** | 自定义 Tool Registry + OpenAI function calling 格式 |
+### Platform write tools (approval-gated)
+| Tool | Function |
+|------|----------|
+| `write_code(file_path, content)` | Writes code files |
+| `create_pr(title, body, branch)` | Creates GitHub pull requests |
+| `trigger_deploy(app_name, revision)` | Triggers Argo CD deployment |
 
 ---
 
-## 目录结构
+## Technology Stack
+
+| Layer | Technology |
+|------|------------|
+| **Frontend** | React 18 + TypeScript + Vite + TanStack Query + Recharts + Tailwind CSS |
+| **Backend** | Python 3.12 + FastAPI + SQLModel + SQLAlchemy Async + asyncpg |
+| **LLM integration** | litellm with switchable Gemini / Claude / GPT providers |
+| **Database** | PostgreSQL 16 + pgvector for unified state and vector retrieval |
+| **Vector retrieval** | pgvector cosine distance with 1536-dimension embeddings |
+| **Containerization** | Docker + Docker Compose |
+| **Tooling layer** | Custom Tool Registry with OpenAI function-calling-compatible schema |
+
+---
+
+## Directory Structure
 
 ```
 investment-research-copilot/
 ├── backend/
 │   └── app/
-│       ├── api/routes/          # FastAPI 路由（平台底座）
+│       ├── api/routes/          # FastAPI routes (platform base)
 │       │   ├── tasks.py
 │       │   ├── runs.py
-│       │   ├── approvals.py     # 审批门控 + run resume 逻辑
+│       │   ├── approvals.py     # approval gate + run resume logic
 │       │   ├── prompts.py
 │       │   ├── providers.py
 │       │   ├── catalog.py
@@ -309,18 +324,18 @@ investment-research-copilot/
 │       │   └── agent_orchestrator.py
 │       ├── tools/               # MCP Tool Execution Layer
 │       │   ├── mcp_client.py    # TOOL_REGISTRY + call_tool
-│       │   ├── db_tool.py       # 11 个 DB 工具实现
+│       │   ├── db_tool.py       # implementation of 11 DB tools
 │       │   └── write_tool_error.py
 │       ├── knowledge/           # Knowledge Layer
 │       │   └── retrieval.py
 │       ├── prompts/             # Role-based Prompt Layer
 │       │   └── role_profiles.py
-│       ├── models/              # SQLModel ORM 模型
-│       ├── db/                  # DB 连接 + 迁移
-│       ├── core/                # 配置
-│       └── services/            # 薄封装 shim（re-export）
+│       ├── models/              # SQLModel ORM models
+│       ├── db/                  # DB connection + migrations
+│       ├── core/                # config
+│       └── services/            # thin shim / re-export layer
 │           ├── catalog_service.py
-│           ├── llm_provider.py  # TOOLS schema + litellm 封装
+│           ├── llm_provider.py  # TOOLS schema + litellm wrapper
 │           └── mcp_client.py
 ├── frontend/
 │   └── src/
@@ -337,7 +352,7 @@ investment-research-copilot/
 │       │   └── StatusBadge.tsx
 │       └── api/client.ts
 ├── docs/
-│   ├── architecture.md          # 本文档
+│   ├── architecture.md          # this document
 │   ├── jd-mapping.md
 │   └── roadmap.md
 └── docker-compose.yml

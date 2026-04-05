@@ -25,6 +25,14 @@ frontend/.eslintcache
 frontend/test-results/
 frontend/playwright-report/
 
+# Private working docs (keep local, do not publish)
+docs/interview-prep-50q.md
+docs/jd-mapping.md
+docs/roadmap.md
+docs/zh/interview-prep-50q.zh.md
+docs/zh/jd-mapping.zh.md
+docs/zh/roadmap.zh.md
+
 # Editor / OS
 .DS_Store
 .idea/

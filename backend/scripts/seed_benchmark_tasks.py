@@ -27,30 +27,42 @@ DATABASE_URL = os.environ.get(
 
 BENCHMARK_TASKS = [
     {
-        "title": "MSFT 30天收益分析",
+        "title": "MSFT 30-day return analysis",
         "input_text": (
-            "分析 MSFT 过去 30 天的收益率表现，计算统计指标（平均收益率、波动率、"
-            "最大回撤、累计 PnL），并生成简洁的分析总结。"
+            "Analyze MSFT performance over the past 30 trading days. "
+            "Compute summary statistics including average return, volatility, "
+            "maximum drawdown, and cumulative PnL, then produce a concise "
+            "analytical summary."
         ),
         "role_profile": "financial_researcher",
-        "notes": "预期工具调用：get_price_stats 或 query_db，最终返回统计数字和文字总结",
+        "notes": (
+            "Expected tool calls: get_price_stats or query_db; "
+            "final output should include statistics and a concise summary."
+        ),
     },
     {
-        "title": "demo_prices 数据质量检查",
+        "title": "demo_prices data quality check",
         "input_text": (
-            "检查 demo_prices 表的数据新鲜度，然后检测 AAPL 近 30 天是否有缺失的交易日，"
-            "给出数据完整性报告。"
+            "Check the freshness of the demo_prices table, then verify whether "
+            "AAPL has any missing trading days over the past 30 days. "
+            "Return a short data integrity report."
         ),
         "role_profile": "financial_data_engineer",
-        "notes": "预期工具调用：check_data_freshness、get_missing_dates",
+        "notes": (
+            "Expected tool calls: check_data_freshness and get_missing_dates."
+        ),
     },
     {
-        "title": "MSFT vs AAPL 相关性与异常检测",
+        "title": "MSFT vs AAPL correlation and anomaly check",
         "input_text": (
-            "对比 MSFT 和 AAPL 过去 30 天的收益率相关性，同时找出 MSFT 近期收益率异常日期（Z-score 超过 2）。"
+            "Compare the return correlation between MSFT and AAPL over the "
+            "past 30 days, and identify recent MSFT return anomaly dates "
+            "where the Z-score exceeds 2."
         ),
         "role_profile": "financial_researcher",
-        "notes": "预期工具调用：compare_tickers、detect_price_anomalies",
+        "notes": (
+            "Expected tool calls: compare_tickers and detect_price_anomalies."
+        ),
     },
 ]
 
